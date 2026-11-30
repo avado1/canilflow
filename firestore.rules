@@ -1,0 +1,679 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — CanilFlow (canilsistema1 / bancodedadoscanil1)
+// ===============================================================
+//
+// All application data resides under:
+//   /databases/{database}/documents/artifacts/{appId}/public/data/...
+//
+// Auth Model:
+//   - Staff/Admin: Firebase Email/Password using internal synthetic email
+//     `<username>@canilflow.local` (email_verified is NOT required).
+//     Bosses ("chefe") are `adm0000`, any `adm*` username, or any staff member
+//     whose `team_users/{username}` document has `role == 'chefe'`.
+//   - Tutors (Clients): Firebase Phone Auth (`request.auth.token.phone_number`
+//     in E.164 format, plus `request.auth.uid`).
+//   - Public Visitors: Unauthenticated (`request.auth == null`) may ONLY create
+//     a pending `pre_checkins` submission (with `tutorUid == null`) and `get`
+//     an individual `public_protocols/{protoId}` document by exact ID.
+//
+// Collection: clients/{clientId}
+//   Document ID: Auto-ID (boss-created) or Tutor UID (self-registration)
+//   Fields:
+//     - respName: string (required, 1..150) - Responsible person full name
+//     - tutorName: string (required, 1..150) - Tutor full name
+//     - tutorPhoneE164: string (required, 0..30; must match auth phone on tutor self-create)
+//     - lgpdConsent: bool (required; must be true on create)
+//     - respAddress: string (optional, 0..300)
+//     - tutorPhone, respPhone: string (optional, 0..40)
+//     - petName, petBreed: string (optional, 0..120)
+//     - petSex, petCastrated: string (optional, 0..30)
+//     - canil: string (optional, 0..60; forbidden on tutor self-create)
+//     - sociability: string (optional, 0..120)
+//     - careNotes: string (optional, 0..1000)
+//     - vacV10, vacRabia, vacGripe, vacVermifugo, vacAntipulgas: string (optional, 0..30)
+//     - vaccineCoverPhotoUrl, vaccinePhotoUrl: string (optional, "" or http(s) URL <= 2000)
+//     - protocol: string (optional, 0..30)
+//     - packageId: string (optional, 0..100; forbidden on tutor self-create)
+//     - packageName: string (optional, 0..150; forbidden on tutor self-create)
+//     - packagePrice: number (optional, 0..1000000; forbidden on tutor self-create)
+//     - packagePaymentStatus: string (optional, in ['Pendente', 'Pago', '']; forbidden on tutor self-create)
+//     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
+//
+// Collection: pre_checkins/{docId}
+//   Document ID: Auto-ID
+//   Fields:
+//     - petName: string (required, 1..120)
+//     - petBreed: string (required, 1..120)
+//     - tutorName: string (required, 1..150)
+//     - tutorPhone: string (required, 1..40)
+//     - tutorPhoneE164: string (optional, 0..30)
+//     - checkinDate: string (required, 1..20)
+//     - status: string (required, in ['pendente', 'ativo', 'concluido']; 'pendente' on create)
+//     - lgpdConsent: bool (required, true on create)
+//     - tutorUid: string (1..128) or null (required; immutable on update)
+//     - sociability: string (optional, 0..120)
+//     - careNotes: string (optional, 0..1000)
+//     - vaccineCoverPhotoUrl, vaccinePhotoUrl: string (optional, "" or http(s) URL <= 2000)
+//     - vaccines: map (optional, keys only ['v8','rabies','flu','deworming','flea'], strings <= 20)
+//     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
+//     - Staff check-in/out fields (forbidden on create, staff-only on update):
+//       belongingsPhotoUrl ("" or http(s) URL <= 2000), checkinCompletedAt (timestamp/str <= 40),
+//       checkinCompletedBy (str <= 150), checkoutCompletedAt (timestamp/str <= 40),
+//       checkoutCompletedAtISO (str <= 40), checkoutCompletedAtStr (str <= 40),
+//       checkoutCompletedBy (str <= 150), belongingsReturnedConfirmed (bool),
+//       checkoutNotes (str <= 500)
+//
+// Subcollection: pre_checkins/{docId}/logs_diarios/{logId}
+//   Document ID: Auto-ID
+//   Fields:
+//     - activityType: string (required, in ['Refeição', 'Brincadeira', 'Soneca', 'Casa de Banho'])
+//     - petName: string (required, 1..120)
+//     - note: string (optional, 0..1000)
+//     - photoUrl: string (optional, "" or http(s) URL <= 1000)
+//     - createdBy: string (required, 1..120, immutable)
+//     - createdByName: string (required, 1..150)
+//     - createdAt: timestamp (required, == request.time on create, immutable)
+//     - createdAtISO: string (required, 1..40)
+//     - timeStr: string (required, 1..20)
+//     - dateStr: string (required, 1..20)
+//     - lgpdConsent: bool (required, == true)
+//
+// Collection: agendamentos/{bookingId}
+//   Document ID: Auto-ID
+//   Fields:
+//     - tutorUid: string (required, 1..128, immutable)
+//     - tutorPhoneE164: string (optional, 0..30)
+//     - petId: string (optional, 0..128)
+//     - petName: string (required, 1..120)
+//     - petBreed: string (optional, 0..120)
+//     - checkinDate: string (required, 1..20)
+//     - checkoutDate: string (required, 1..20)
+//     - nights: number (optional, 1..365)
+//     - notes: string (optional, 0..500)
+//     - status: string (required, in ['agendado', 'confirmado', 'cancelado']; 'agendado' on tutor create)
+//     - lgpdConsent: bool (required, true on create)
+//     - createdAt: timestamp (optional, == request.time on create, immutable)
+//     - createdAtISO: string (optional, 1..40)
+//     - cancelledAt: timestamp or ISO string (optional, <= 40; forbidden on create)
+//
+// Collection: tasks/{taskId}
+//   Document ID: Auto-ID
+//   Fields:
+//     - title: string (required, 1..200)
+//     - category: string (required, 1..60)
+//     - assignedTo: string (required, 1..100)
+//     - scheduledTime: string (required, 1..20)
+//     - status: string (required, in ['pendente', 'concluida', 'reprovada'])
+//     - petId: string (optional, 0..128)
+//     - petName: string (optional, 0..120)
+//     - createdBy: string (optional, 0..100)
+//     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
+//     - proofPhotoUrl: string (optional, "" or http(s) URL <= 2000)
+//     - completedBy: string (optional, 0..100)
+//     - completedAtStr: string (optional, 0..40)
+//     - notes: string (optional, 0..500)
+//     - rejectReason: string (optional, 0..500)
+//     - nudgeCount: number (optional, 0..1000)
+//     - reminderMinutes: number (optional, 0..1440)
+//
+// Collection: packages/{packageId}
+//   Document ID: Auto-ID
+//   Fields:
+//     - name: string (required, 1..120)
+//     - type: string (required, 1..60)
+//     - price: number (required, 0..1000000)
+//     - days: number (required, 1..3650)
+//
+// Collection: team_users/{userId}
+//   Document ID: normalized lowercase username (without @canilflow.local)
+//   Fields:
+//     - username: string (required, == userId, 1..64)
+//     - name: string (required, 1..120)
+//     - role: string (required, in ['funcionario', 'chefe'])
+//
+// Collection: audit_logs/{logId}
+//   Document ID: Auto-ID (append-only, immutable)
+//   Fields:
+//     - action: string (required, 1..100)
+//     - details: string (required, 1..500)
+//     - actor: string (required, 1..120)
+//     - createdAt: timestamp (required, == request.time)
+//     - timestampStr: string (required, 1..40)
+//
+// Collection: public_protocols/{protoId}
+//   Document ID: Protocol code (exact-ID lookup via get only; list denied)
+//   Fields: Non-PII protocol metadata (max 20 keys; PII fields explicitly forbidden)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions — Authentication & RBAC
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Safely checks Phone Auth claim without null-dereference errors
+    function hasPhone() {
+      return isSignedIn()
+        && 'phone_number' in request.auth.token
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.size() > 0;
+    }
+
+    // Safely checks synthetic staff email (<username>@canilflow.local).
+    // Does NOT require email_verified (internal synthetic accounts).
+    // Guards `'email' in request.auth.token` so Phone Auth users never error.
+    function isStaff() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('.+@canilflow\\.local$');
+    }
+
+    function staffUser() {
+      return request.auth.token.email.split('@')[0].lower();
+    }
+
+    function isChefe(appId) {
+      return isStaff() && (
+        staffUser() == 'adm0000' ||
+        staffUser().matches('adm.*') ||
+        (
+          exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/team_users/$(staffUser())) &&
+          get(/databases/$(database)/documents/artifacts/$(appId)/public/data/team_users/$(staffUser())).data.get('role', '') == 'chefe'
+        )
+      );
+    }
+
+    // ===============================================================
+    // Helper Functions — Generic Validation
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen
+      );
+    }
+
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() <= maxLen &&
+        (
+          data[field] == '' ||
+          data[field].matches('^https://.*') ||
+          data[field].matches('^http://.*')
+        )
+      );
+    }
+
+    function isValidOptionalTimestampOrDateStr(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() >= 1 && data[field].size() <= maxLen)
+      );
+    }
+
+    function isValidOptionalNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) || (
+        data[field] is number &&
+        data[field] >= minVal &&
+        data[field] <= maxVal
+      );
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function uidUnchanged(field) {
+      return isSignedIn() && request.resource.data[field] == request.auth.uid;
+    }
+
+    function uidNotModified(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    function isImmutableIfPresent(field) {
+      return !(field in resource.data) || (
+        field in request.resource.data &&
+        request.resource.data[field] == resource.data[field]
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidClient(data) {
+      return hasOnlyAllowedFields(data, [
+          'respName', 'tutorName', 'tutorPhone', 'respPhone', 'tutorPhoneE164',
+          'respAddress', 'petName', 'petBreed', 'petSex', 'petCastrated',
+          'canil', 'sociability', 'careNotes',
+          'vacV10', 'vacRabia', 'vacGripe', 'vacVermifugo', 'vacAntipulgas',
+          'vaccineCoverPhotoUrl', 'vaccinePhotoUrl',
+          'protocol', 'packageId', 'packageName', 'packagePrice', 'packagePaymentStatus',
+          'lgpdConsent', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['respName', 'tutorName', 'tutorPhoneE164', 'lgpdConsent'])
+        && isNonEmptyString(data.respName, 150)
+        && isNonEmptyString(data.tutorName, 150)
+        && data.tutorPhoneE164 is string && data.tutorPhoneE164.size() <= 30
+        && data.lgpdConsent is bool
+        && isValidOptionalString(data, 'tutorPhone', 0, 40)
+        && isValidOptionalString(data, 'respPhone', 0, 40)
+        && isValidOptionalString(data, 'respAddress', 0, 300)
+        && isValidOptionalString(data, 'petName', 0, 120)
+        && isValidOptionalString(data, 'petBreed', 0, 120)
+        && isValidOptionalString(data, 'petSex', 0, 30)
+        && isValidOptionalString(data, 'petCastrated', 0, 30)
+        && isValidOptionalString(data, 'canil', 0, 60)
+        && isValidOptionalString(data, 'sociability', 0, 120)
+        && isValidOptionalString(data, 'careNotes', 0, 1000)
+        && isValidOptionalString(data, 'vacV10', 0, 30)
+        && isValidOptionalString(data, 'vacRabia', 0, 30)
+        && isValidOptionalString(data, 'vacGripe', 0, 30)
+        && isValidOptionalString(data, 'vacVermifugo', 0, 30)
+        && isValidOptionalString(data, 'vacAntipulgas', 0, 30)
+        && isValidOptionalUrl(data, 'vaccineCoverPhotoUrl', 2000)
+        && isValidOptionalUrl(data, 'vaccinePhotoUrl', 2000)
+        && isValidOptionalString(data, 'protocol', 0, 30)
+        && isValidOptionalString(data, 'packageId', 0, 100)
+        && isValidOptionalString(data, 'packageName', 0, 150)
+        && isValidOptionalNumberRange(data, 'packagePrice', 0, 1000000)
+        && (!('packagePaymentStatus' in data) || data.packagePaymentStatus in ['Pendente', 'Pago', ''])
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40);
+    }
+
+    function isValidTutorClientSelfCreate(data, clientId) {
+      return isOwner(clientId)
+        && hasPhone()
+        && isValidClient(data)
+        && hasOnlyAllowedFields(data, [
+          'respName', 'tutorName', 'respAddress', 'tutorPhoneE164', 'lgpdConsent', 'createdAt'
+        ])
+        && !data.keys().hasAny(['packageId', 'packageName', 'packagePrice', 'packagePaymentStatus', 'canil'])
+        && data.tutorPhoneE164 == request.auth.token.phone_number
+        && data.lgpdConsent == true;
+    }
+
+    function isValidVaccinesMap(data) {
+      return !('vaccines' in data) || (
+        data.vaccines is map
+        && data.vaccines.keys().hasOnly(['v8', 'rabies', 'flu', 'deworming', 'flea'])
+        && isValidOptionalString(data.vaccines, 'v8', 0, 20)
+        && isValidOptionalString(data.vaccines, 'rabies', 0, 20)
+        && isValidOptionalString(data.vaccines, 'flu', 0, 20)
+        && isValidOptionalString(data.vaccines, 'deworming', 0, 20)
+        && isValidOptionalString(data.vaccines, 'flea', 0, 20)
+      );
+    }
+
+    function isValidPreCheckin(data) {
+      return hasOnlyAllowedFields(data, [
+          'petName', 'petBreed', 'tutorName', 'tutorPhone', 'tutorPhoneE164',
+          'checkinDate', 'sociability', 'careNotes',
+          'vaccineCoverPhotoUrl', 'vaccinePhotoUrl', 'vaccines',
+          'status', 'lgpdConsent', 'createdAt', 'tutorUid',
+          'belongingsPhotoUrl', 'checkinCompletedAt', 'checkinCompletedBy',
+          'checkoutCompletedAt', 'checkoutCompletedAtISO', 'checkoutCompletedAtStr',
+          'checkoutCompletedBy', 'belongingsReturnedConfirmed', 'checkoutNotes'
+        ])
+        && hasRequiredFields(data, [
+          'petName', 'petBreed', 'tutorName', 'tutorPhone',
+          'checkinDate', 'status', 'lgpdConsent', 'tutorUid'
+        ])
+        && isNonEmptyString(data.petName, 120)
+        && isNonEmptyString(data.petBreed, 120)
+        && isNonEmptyString(data.tutorName, 150)
+        && isNonEmptyString(data.tutorPhone, 40)
+        && isValidOptionalString(data, 'tutorPhoneE164', 0, 30)
+        && isNonEmptyString(data.checkinDate, 20)
+        && isValidOptionalString(data, 'sociability', 0, 120)
+        && isValidOptionalString(data, 'careNotes', 0, 1000)
+        && isValidOptionalUrl(data, 'vaccineCoverPhotoUrl', 2000)
+        && isValidOptionalUrl(data, 'vaccinePhotoUrl', 2000)
+        && isValidVaccinesMap(data)
+        && data.status in ['pendente', 'ativo', 'concluido']
+        && data.lgpdConsent is bool
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40)
+        && (data.tutorUid == null || isNonEmptyString(data.tutorUid, 128))
+        && isValidOptionalUrl(data, 'belongingsPhotoUrl', 2000)
+        && isValidOptionalTimestampOrDateStr(data, 'checkinCompletedAt', 40)
+        && isValidOptionalString(data, 'checkinCompletedBy', 0, 150)
+        && isValidOptionalTimestampOrDateStr(data, 'checkoutCompletedAt', 40)
+        && isValidOptionalString(data, 'checkoutCompletedAtISO', 0, 40)
+        && isValidOptionalString(data, 'checkoutCompletedAtStr', 0, 40)
+        && isValidOptionalString(data, 'checkoutCompletedBy', 0, 150)
+        && isValidOptionalBool(data, 'belongingsReturnedConfirmed')
+        && isValidOptionalString(data, 'checkoutNotes', 0, 500);
+    }
+
+    function isValidDiaryLog(data) {
+      return hasOnlyAllowedFields(data, [
+          'activityType', 'note', 'photoUrl', 'petName',
+          'createdBy', 'createdByName', 'createdAt', 'createdAtISO',
+          'timeStr', 'dateStr', 'lgpdConsent'
+        ])
+        && hasRequiredFields(data, [
+          'activityType', 'petName', 'createdBy', 'createdByName',
+          'createdAt', 'createdAtISO', 'timeStr', 'dateStr', 'lgpdConsent'
+        ])
+        && data.activityType in ['Refeição', 'Brincadeira', 'Soneca', 'Casa de Banho']
+        && isValidOptionalString(data, 'note', 0, 1000)
+        && isValidOptionalUrl(data, 'photoUrl', 1000)
+        && isNonEmptyString(data.petName, 120)
+        && isNonEmptyString(data.createdBy, 120)
+        && isNonEmptyString(data.createdByName, 150)
+        && data.createdAt is timestamp
+        && isNonEmptyString(data.createdAtISO, 40)
+        && isNonEmptyString(data.timeStr, 20)
+        && isNonEmptyString(data.dateStr, 20)
+        && data.lgpdConsent == true;
+    }
+
+    function isValidBooking(data) {
+      return hasOnlyAllowedFields(data, [
+          'tutorUid', 'tutorPhoneE164', 'petId', 'petName', 'petBreed',
+          'checkinDate', 'checkoutDate', 'nights', 'notes',
+          'status', 'lgpdConsent', 'createdAt', 'createdAtISO', 'cancelledAt'
+        ])
+        && hasRequiredFields(data, [
+          'tutorUid', 'petName', 'checkinDate', 'checkoutDate', 'status', 'lgpdConsent'
+        ])
+        && isNonEmptyString(data.tutorUid, 128)
+        && isValidOptionalString(data, 'tutorPhoneE164', 0, 30)
+        && isValidOptionalString(data, 'petId', 0, 128)
+        && isNonEmptyString(data.petName, 120)
+        && isValidOptionalString(data, 'petBreed', 0, 120)
+        && isNonEmptyString(data.checkinDate, 20)
+        && isNonEmptyString(data.checkoutDate, 20)
+        && isValidOptionalNumberRange(data, 'nights', 1, 365)
+        && isValidOptionalString(data, 'notes', 0, 500)
+        && data.status in ['agendado', 'confirmado', 'cancelado']
+        && data.lgpdConsent is bool
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40)
+        && isValidOptionalString(data, 'createdAtISO', 0, 40)
+        && isValidOptionalTimestampOrDateStr(data, 'cancelledAt', 40);
+    }
+
+    function isValidTask(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'category', 'petId', 'petName', 'assignedTo', 'scheduledTime',
+          'status', 'createdBy', 'createdAt',
+          'proofPhotoUrl', 'completedBy', 'completedAtStr', 'notes',
+          'rejectReason', 'nudgeCount', 'reminderMinutes'
+        ])
+        && hasRequiredFields(data, ['title', 'category', 'assignedTo', 'scheduledTime', 'status'])
+        && isNonEmptyString(data.title, 200)
+        && isNonEmptyString(data.category, 60)
+        && isValidOptionalString(data, 'petId', 0, 128)
+        && isValidOptionalString(data, 'petName', 0, 120)
+        && isNonEmptyString(data.assignedTo, 100)
+        && isNonEmptyString(data.scheduledTime, 20)
+        && data.status in ['pendente', 'concluida', 'reprovada']
+        && isValidOptionalString(data, 'createdBy', 0, 100)
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40)
+        && isValidOptionalUrl(data, 'proofPhotoUrl', 2000)
+        && isValidOptionalString(data, 'completedBy', 0, 100)
+        && isValidOptionalString(data, 'completedAtStr', 0, 40)
+        && isValidOptionalString(data, 'notes', 0, 500)
+        && isValidOptionalString(data, 'rejectReason', 0, 500)
+        && isValidOptionalNumberRange(data, 'nudgeCount', 0, 1000)
+        && isValidOptionalNumberRange(data, 'reminderMinutes', 0, 1440);
+    }
+
+    function isValidPackage(data) {
+      return hasOnlyAllowedFields(data, ['name', 'type', 'price', 'days'])
+        && hasRequiredFields(data, ['name', 'type', 'price', 'days'])
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.type, 60)
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && data.days is number && data.days >= 1 && data.days <= 3650;
+    }
+
+    function isValidTeamUser(data, userId) {
+      return hasOnlyAllowedFields(data, ['username', 'name', 'role'])
+        && hasRequiredFields(data, ['username', 'name', 'role'])
+        && isNonEmptyString(data.username, 64)
+        && data.username == userId
+        && isNonEmptyString(data.name, 120)
+        && data.role in ['funcionario', 'chefe'];
+    }
+
+    function isValidAuditLog(data) {
+      return hasOnlyAllowedFields(data, ['action', 'details', 'actor', 'createdAt', 'timestampStr'])
+        && hasRequiredFields(data, ['action', 'details', 'actor', 'createdAt', 'timestampStr'])
+        && isNonEmptyString(data.action, 100)
+        && isNonEmptyString(data.details, 500)
+        && isNonEmptyString(data.actor, 120)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && isNonEmptyString(data.timestampStr, 40);
+    }
+
+    function isValidPublicProtocol(data) {
+      return data.keys().size() <= 20
+        && !data.keys().hasAny([
+          'tutorPhone', 'tutorPhoneE164', 'respPhone', 'respAddress', 'email', 'cpf', 'password'
+        ])
+        && isValidOptionalString(data, 'protocol', 1, 40)
+        && isValidOptionalString(data, 'status', 1, 40)
+        && isValidOptionalString(data, 'petName', 1, 120);
+    }
+
+    // ===============================================================
+    // Application Collections: /artifacts/{appId}/public/data/...
+    // ===============================================================
+
+    match /artifacts/{appId}/public/data {
+
+      // 1. Clients / Guests (contains PII: phone, address, financial fields)
+      match /clients/{clientId} {
+        allow read: if isStaff() || (
+          isSignedIn() && (
+            (hasPhone() && resource.data.tutorPhoneE164 == request.auth.token.phone_number) ||
+            clientId == request.auth.uid
+          )
+        );
+
+        allow create: if (
+            isChefe(appId) &&
+            isValidClient(request.resource.data) &&
+            request.resource.data.lgpdConsent == true
+          ) || isValidTutorClientSelfCreate(request.resource.data, clientId);
+
+        allow update: if isChefe(appId)
+          && isValidClient(request.resource.data)
+          && isImmutableIfPresent('createdAt');
+
+        allow delete: if isChefe(appId);
+      }
+
+      // 2. Pre-Check-ins (Landing page visitor create + Tutor portal + Staff check-in/out)
+      match /pre_checkins/{docId} {
+        allow read: if isStaff() || (
+          isSignedIn() && resource.data.tutorUid == request.auth.uid
+        );
+
+        allow create: if isValidPreCheckin(request.resource.data)
+          && request.resource.data.status == 'pendente'
+          && request.resource.data.lgpdConsent == true
+          && !request.resource.data.keys().hasAny([
+            'belongingsPhotoUrl', 'checkinCompletedAt', 'checkinCompletedBy',
+            'checkoutCompletedAt', 'checkoutCompletedAtISO', 'checkoutCompletedAtStr',
+            'checkoutCompletedBy', 'belongingsReturnedConfirmed', 'checkoutNotes'
+          ])
+          && (
+            isStaff() ||
+            uidUnchanged('tutorUid') ||
+            (request.auth == null && request.resource.data.tutorUid == null)
+          );
+
+        allow update: if isStaff()
+          && isValidPreCheckin(request.resource.data)
+          && uidNotModified('tutorUid')
+          && isImmutableIfPresent('createdAt')
+          && (
+            isChefe(appId) ||
+            (resource.data.status == 'pendente' && request.resource.data.status in ['pendente', 'ativo']) ||
+            (resource.data.status == 'ativo' && request.resource.data.status in ['ativo', 'concluido'])
+          );
+
+        allow delete: if isChefe(appId);
+
+        // 3. Pet Diary Subcollection (Staff publishes; owning Tutor reads in real time)
+        match /logs_diarios/{logId} {
+          allow read: if isStaff() || (
+            isSignedIn() &&
+            exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/pre_checkins/$(docId)) &&
+            get(/databases/$(database)/documents/artifacts/$(appId)/public/data/pre_checkins/$(docId)).data.tutorUid == request.auth.uid
+          );
+
+          allow create: if isStaff()
+            && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/pre_checkins/$(docId))
+            && isValidDiaryLog(request.resource.data)
+            && request.resource.data.createdAt == request.time;
+
+          allow update: if isChefe(appId)
+            && isValidDiaryLog(request.resource.data)
+            && areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+
+          allow delete: if isChefe(appId);
+        }
+      }
+
+      // 4. Future Bookings (Agendamentos)
+      match /agendamentos/{bookingId} {
+        allow read: if isStaff() || (
+          isSignedIn() && resource.data.tutorUid == request.auth.uid
+        );
+
+        allow create: if isValidBooking(request.resource.data)
+          && !('cancelledAt' in request.resource.data)
+          && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time)
+          && (
+            isStaff() ||
+            (
+              uidUnchanged('tutorUid') &&
+              request.resource.data.status == 'agendado' &&
+              request.resource.data.lgpdConsent == true
+            )
+          );
+
+        allow update: if isValidBooking(request.resource.data)
+          && uidNotModified('tutorUid')
+          && isImmutableIfPresent('createdAt')
+          && (
+            isStaff() ||
+            (
+              isSignedIn() &&
+              resource.data.tutorUid == request.auth.uid &&
+              resource.data.status != 'cancelado' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']) &&
+              request.resource.data.status == 'cancelado'
+            )
+          );
+
+        allow delete: if isChefe(appId);
+      }
+
+      // 5. Staff Operational Tasks (Checklist, Day Care, Check-out, Banhos)
+      match /tasks/{taskId} {
+        allow read: if isStaff();
+
+        allow create: if isChefe(appId)
+          && isValidTask(request.resource.data)
+          && request.resource.data.status == 'pendente'
+          && (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
+
+        allow update: if isValidTask(request.resource.data)
+          && isImmutableIfPresent('createdAt')
+          && (
+            isChefe(appId) ||
+            (
+              isStaff() &&
+              resource.data.status != 'concluida' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'proofPhotoUrl', 'completedBy', 'completedAtStr', 'notes'
+              ]) &&
+              request.resource.data.status == 'concluida' &&
+              request.resource.data.completedBy == staffUser()
+            )
+          );
+
+        allow delete: if isChefe(appId);
+      }
+
+      // 6. Pricing Packages (Finance)
+      match /packages/{packageId} {
+        allow read: if isStaff();
+        allow create: if isChefe(appId) && isValidPackage(request.resource.data);
+        allow update: if isChefe(appId) && isValidPackage(request.resource.data);
+        allow delete: if isChefe(appId);
+      }
+
+      // 7. Team Users & Roles (RBAC Directory)
+      match /team_users/{userId} {
+        allow read: if isStaff();
+        allow create: if isChefe(appId) && isValidTeamUser(request.resource.data, userId);
+        allow update: if isChefe(appId) && isValidTeamUser(request.resource.data, userId);
+        allow delete: if isChefe(appId) && userId != 'adm0000';
+      }
+
+      // 8. Audit Logs (Append-only, Boss-readable)
+      match /audit_logs/{logId} {
+        allow read: if isChefe(appId);
+        allow create: if isSignedIn() && isValidAuditLog(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // 9. Public Protocols (Exact-ID lookup only; enumeration disabled)
+      match /public_protocols/{protoId} {
+        allow get: if true;
+        allow list: if false;
+        allow create: if isSignedIn() && isValidPublicProtocol(request.resource.data);
+        allow update: if isStaff() && isValidPublicProtocol(request.resource.data);
+        allow delete: if isStaff();
+      }
+    }
+
+    // 10. Default Deny Everything Else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

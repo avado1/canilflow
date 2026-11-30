@@ -1,0 +1,9 @@
+{
+  "appId": "com.canilflow.app",
+  "appName": "CanilFlow",
+  "webDir": "public",
+  "server": {
+    "url": "https://canilsistema1.web.app",
+    "cleartext": true
+  }
+}
