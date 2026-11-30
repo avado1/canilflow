@@ -1,0 +1,74 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* MODO ESCURO PADRÃO (RGB SEPARADO POR ESPAÇO) */
+:root {
+  --sl-950: 2 6 23;
+  --sl-900: 15 23 42;
+  --sl-800: 30 41 59;
+  --sl-700: 51 65 85;
+  --sl-600: 71 85 105;
+  --sl-500: 100 116 139;
+  --sl-400: 148 163 184;
+  --sl-300: 203 213 225;
+  --sl-200: 226 232 240;
+  --sl-100: 241 245 249;
+  --sl-50: 248 250 252;
+}
+
+/* MODO CLARO (INVERSÃO CONTROLADA DA ESCALA SLATE) */
+.light-mode {
+  --sl-950: 241 245 249;
+  --sl-900: 255 255 255;
+  --sl-800: 226 232 240;
+  --sl-700: 203 213 225;
+  --sl-600: 148 163 184;
+  --sl-500: 100 116 139;
+  --sl-400: 71 85 105;
+  --sl-300: 51 65 85;
+  --sl-200: 30 41 59;
+  --sl-100: 15 23 42;
+  --sl-50: 2 6 23;
+}
+
+body {
+  font-family: 'Inter', sans-serif;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgb(var(--sl-950));
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--sl-700));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--sl-600));
+}
+
+@keyframes pulseBorder {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(244, 63, 94, 0); }
+}
+
+.sla-pulse {
+  animation: pulseBorder 2s infinite;
+}
+
+.light-mode .surface-heading {
+  color: rgb(var(--sl-50));
+}

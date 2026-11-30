@@ -1,16 +1,26 @@
 {
-  "name": "public",
-  "version": "1.0.0",
-  "description": "",
-  "main": "firebase-messaging-sw.js",
+  "name": "canilflow",
+  "version": "2.0.0",
+  "description": "CanilFlow — Gestão, Auditoria, Diário do Pet e Leitor IA de Vacinas para Hotelaria Canina",
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:rules": "node --test tests/firestore.rules.test.mjs",
+    "deploy": "npm run build && firebase deploy --only firestore:rules,storage,hosting"
   },
-  "keywords": [],
-  "type": "commonjs",
   "dependencies": {
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
-    "@capacitor/core": "^8.6.2"
+    "@capacitor/core": "^8.6.2",
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "vite": "^6.3.5"
   }
 }

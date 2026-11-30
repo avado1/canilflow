@@ -7,20 +7,12 @@
     "rules": "storage.rules"
   },
   "hosting": {
-    "public": ".",
+    "public": "dist",
     "ignore": [
       "firebase.json",
-      "firestore.rules",
-      "storage.rules",
-      "firebase-config.example.js",
-      "README.md",
-      "package.json",
-      "package-lock.json",
-      "capacitor.config.json",
-      "android/**",
-      "functions/**",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "firebase-config.example.js"
     ]
   },
   "functions": [

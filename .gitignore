@@ -2,7 +2,9 @@
 # Segredos, Chaves de API e Configurações Locais do Firebase
 # ==============================================================================
 firebase-config.js
+public/firebase-config.js
 firebase-config.json
+dist/
 .firebaserc
 .env
 .env.*

@@ -39,6 +39,7 @@ rules_version = '2';
 //     - packageName: string (optional, 0..150; forbidden on tutor self-create)
 //     - packagePrice: number (optional, 0..1000000; forbidden on tutor self-create)
 //     - packagePaymentStatus: string (optional, in ['Pendente', 'Pago', '']; forbidden on tutor self-create)
+//     - fcmTokens: list (optional, <= 20 items; forbidden on tutor self-create)
 //     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
 //
 // Collection: pre_checkins/{docId}
@@ -50,6 +51,8 @@ rules_version = '2';
 //     - tutorPhone: string (required, 1..40)
 //     - tutorPhoneE164: string (optional, 0..30)
 //     - checkinDate: string (required, 1..20)
+//     - checkoutDatePlanned: string (optional, 0..20)
+//     - bookingId: string (optional, 0..128)
 //     - status: string (required, in ['pendente', 'ativo', 'concluido']; 'pendente' on create)
 //     - lgpdConsent: bool (required, true on create)
 //     - tutorUid: string (1..128) or null (required; immutable on update)
@@ -59,11 +62,13 @@ rules_version = '2';
 //     - vaccines: map (optional, keys only ['v8','rabies','flu','deworming','flea'], strings <= 20)
 //     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
 //     - Staff check-in/out fields (forbidden on create, staff-only on update):
-//       belongingsPhotoUrl ("" or http(s) URL <= 2000), checkinCompletedAt (timestamp/str <= 40),
-//       checkinCompletedBy (str <= 150), checkoutCompletedAt (timestamp/str <= 40),
-//       checkoutCompletedAtISO (str <= 40), checkoutCompletedAtStr (str <= 40),
-//       checkoutCompletedBy (str <= 150), belongingsReturnedConfirmed (bool),
-//       checkoutNotes (str <= 500)
+//       canil (str 0..60), belongingsPhotoUrl ("" or http(s) URL <= 2000),
+//       checkinCompletedAt (timestamp/str <= 40), checkinCompletedBy (str <= 150),
+//       checkoutCompletedAt (timestamp/str <= 40), checkoutCompletedAtISO (str <= 40),
+//       checkoutCompletedAtStr (str <= 40), checkoutCompletedBy (str <= 150),
+//       belongingsReturnedConfirmed (bool), checkoutNotes (str <= 500),
+//       stayNights (number 1..365), stayTotal (number 0..1000000),
+//       paymentStatus (in ['Pago', 'Pendente', ''])
 //
 // Subcollection: pre_checkins/{docId}/logs_diarios/{logId}
 //   Document ID: Auto-ID
@@ -84,6 +89,7 @@ rules_version = '2';
 //   Document ID: Auto-ID
 //   Fields:
 //     - tutorUid: string (required, 1..128, immutable)
+//     - tutorName: string (optional, 0..150)
 //     - tutorPhoneE164: string (optional, 0..30)
 //     - petId: string (optional, 0..128)
 //     - petName: string (required, 1..120)
@@ -92,11 +98,14 @@ rules_version = '2';
 //     - checkoutDate: string (required, 1..20)
 //     - nights: number (optional, 1..365)
 //     - notes: string (optional, 0..500)
-//     - status: string (required, in ['agendado', 'confirmado', 'cancelado']; 'agendado' on tutor create)
+//     - status: string (required, in ['agendado', 'confirmado', 'recusado', 'cancelado', 'checkin_realizado']; 'agendado' on tutor create)
 //     - lgpdConsent: bool (required, true on create)
 //     - createdAt: timestamp (optional, == request.time on create, immutable)
 //     - createdAtISO: string (optional, 1..40)
 //     - cancelledAt: timestamp or ISO string (optional, <= 40; forbidden on create)
+//     - confirmedBy: string (optional, 0..120; staff-only)
+//     - confirmedAt: timestamp or ISO string (optional, <= 40; staff-only)
+//     - rejectReason: string (optional, 0..500; staff-only)
 //
 // Collection: tasks/{taskId}
 //   Document ID: Auto-ID
@@ -132,6 +141,7 @@ rules_version = '2';
 //     - username: string (required, == userId, 1..64)
 //     - name: string (required, 1..120)
 //     - role: string (required, in ['funcionario', 'chefe'])
+//     - fcmTokens: list (optional, <= 20 items)
 //
 // Collection: audit_logs/{logId}
 //   Document ID: Auto-ID (append-only, immutable)
@@ -146,6 +156,22 @@ rules_version = '2';
 //   Document ID: Protocol code (exact-ID lookup via get only; list denied)
 //   Fields: Non-PII protocol metadata (max 20 keys; PII fields explicitly forbidden)
 //
+// Collection: settings/{settingId}
+//   Document ID: Setting key (e.g., 'kennel') — Non-PII configuration
+//   Fields:
+//     - totalBoxes: number (required, 1..200)
+//     - dailyRate: number (required, 0..100000)
+//     - kennelName: string (optional, 0..120)
+//     - updatedBy: string (optional, 0..120)
+//     - updatedAt: timestamp (optional)
+//
+// Collection: occupancy/{dateId}
+//   Document ID: YYYY-MM-DD (Non-PII daily slot counter for anti-overbooking)
+//   Fields:
+//     - date: string (required, == dateId, 10 chars)
+//     - count: number (required, 0..500; non-staff create <= 1, non-staff update delta in [-1, +1])
+//     - updatedAt: timestamp (required, == request.time)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -157,10 +183,6 @@ service cloud.firestore {
 
     function isSignedIn() {
       return request.auth != null;
-    }
-
-    function isAuthenticated() {
-      return isSignedIn();
     }
 
     function isOwner(userId) {
@@ -259,6 +281,13 @@ service cloud.firestore {
       return !(field in data) || data[field] is bool;
     }
 
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxSize
+      );
+    }
+
     function uidUnchanged(field) {
       return isSignedIn() && request.resource.data[field] == request.auth.uid;
     }
@@ -286,7 +315,7 @@ service cloud.firestore {
           'vacV10', 'vacRabia', 'vacGripe', 'vacVermifugo', 'vacAntipulgas',
           'vaccineCoverPhotoUrl', 'vaccinePhotoUrl',
           'protocol', 'packageId', 'packageName', 'packagePrice', 'packagePaymentStatus',
-          'lgpdConsent', 'createdAt'
+          'lgpdConsent', 'createdAt', 'fcmTokens'
         ])
         && hasRequiredFields(data, ['respName', 'tutorName', 'tutorPhoneE164', 'lgpdConsent'])
         && isNonEmptyString(data.respName, 150)
@@ -315,7 +344,8 @@ service cloud.firestore {
         && isValidOptionalString(data, 'packageName', 0, 150)
         && isValidOptionalNumberRange(data, 'packagePrice', 0, 1000000)
         && (!('packagePaymentStatus' in data) || data.packagePaymentStatus in ['Pendente', 'Pago', ''])
-        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40);
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40)
+        && isValidOptionalList(data, 'fcmTokens', 20);
     }
 
     function isValidTutorClientSelfCreate(data, clientId) {
@@ -345,12 +375,14 @@ service cloud.firestore {
     function isValidPreCheckin(data) {
       return hasOnlyAllowedFields(data, [
           'petName', 'petBreed', 'tutorName', 'tutorPhone', 'tutorPhoneE164',
-          'checkinDate', 'sociability', 'careNotes',
+          'checkinDate', 'checkoutDatePlanned', 'bookingId', 'canil',
+          'sociability', 'careNotes',
           'vaccineCoverPhotoUrl', 'vaccinePhotoUrl', 'vaccines',
           'status', 'lgpdConsent', 'createdAt', 'tutorUid',
           'belongingsPhotoUrl', 'checkinCompletedAt', 'checkinCompletedBy',
           'checkoutCompletedAt', 'checkoutCompletedAtISO', 'checkoutCompletedAtStr',
-          'checkoutCompletedBy', 'belongingsReturnedConfirmed', 'checkoutNotes'
+          'checkoutCompletedBy', 'belongingsReturnedConfirmed', 'checkoutNotes',
+          'stayNights', 'stayTotal', 'paymentStatus'
         ])
         && hasRequiredFields(data, [
           'petName', 'petBreed', 'tutorName', 'tutorPhone',
@@ -362,6 +394,9 @@ service cloud.firestore {
         && isNonEmptyString(data.tutorPhone, 40)
         && isValidOptionalString(data, 'tutorPhoneE164', 0, 30)
         && isNonEmptyString(data.checkinDate, 20)
+        && isValidOptionalString(data, 'checkoutDatePlanned', 0, 20)
+        && isValidOptionalString(data, 'bookingId', 0, 128)
+        && isValidOptionalString(data, 'canil', 0, 60)
         && isValidOptionalString(data, 'sociability', 0, 120)
         && isValidOptionalString(data, 'careNotes', 0, 1000)
         && isValidOptionalUrl(data, 'vaccineCoverPhotoUrl', 2000)
@@ -379,7 +414,10 @@ service cloud.firestore {
         && isValidOptionalString(data, 'checkoutCompletedAtStr', 0, 40)
         && isValidOptionalString(data, 'checkoutCompletedBy', 0, 150)
         && isValidOptionalBool(data, 'belongingsReturnedConfirmed')
-        && isValidOptionalString(data, 'checkoutNotes', 0, 500);
+        && isValidOptionalString(data, 'checkoutNotes', 0, 500)
+        && isValidOptionalNumberRange(data, 'stayNights', 1, 365)
+        && isValidOptionalNumberRange(data, 'stayTotal', 0, 1000000)
+        && (!('paymentStatus' in data) || data.paymentStatus in ['Pago', 'Pendente', '']);
     }
 
     function isValidDiaryLog(data) {
@@ -407,14 +445,16 @@ service cloud.firestore {
 
     function isValidBooking(data) {
       return hasOnlyAllowedFields(data, [
-          'tutorUid', 'tutorPhoneE164', 'petId', 'petName', 'petBreed',
+          'tutorUid', 'tutorName', 'tutorPhoneE164', 'petId', 'petName', 'petBreed',
           'checkinDate', 'checkoutDate', 'nights', 'notes',
-          'status', 'lgpdConsent', 'createdAt', 'createdAtISO', 'cancelledAt'
+          'status', 'lgpdConsent', 'createdAt', 'createdAtISO',
+          'cancelledAt', 'confirmedBy', 'confirmedAt', 'rejectReason'
         ])
         && hasRequiredFields(data, [
           'tutorUid', 'petName', 'checkinDate', 'checkoutDate', 'status', 'lgpdConsent'
         ])
         && isNonEmptyString(data.tutorUid, 128)
+        && isValidOptionalString(data, 'tutorName', 0, 150)
         && isValidOptionalString(data, 'tutorPhoneE164', 0, 30)
         && isValidOptionalString(data, 'petId', 0, 128)
         && isNonEmptyString(data.petName, 120)
@@ -423,11 +463,14 @@ service cloud.firestore {
         && isNonEmptyString(data.checkoutDate, 20)
         && isValidOptionalNumberRange(data, 'nights', 1, 365)
         && isValidOptionalString(data, 'notes', 0, 500)
-        && data.status in ['agendado', 'confirmado', 'cancelado']
+        && data.status in ['agendado', 'confirmado', 'recusado', 'cancelado', 'checkin_realizado']
         && data.lgpdConsent is bool
         && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40)
         && isValidOptionalString(data, 'createdAtISO', 0, 40)
-        && isValidOptionalTimestampOrDateStr(data, 'cancelledAt', 40);
+        && isValidOptionalTimestampOrDateStr(data, 'cancelledAt', 40)
+        && isValidOptionalString(data, 'confirmedBy', 0, 120)
+        && isValidOptionalTimestampOrDateStr(data, 'confirmedAt', 40)
+        && isValidOptionalString(data, 'rejectReason', 0, 500);
     }
 
     function isValidTask(data) {
@@ -466,12 +509,13 @@ service cloud.firestore {
     }
 
     function isValidTeamUser(data, userId) {
-      return hasOnlyAllowedFields(data, ['username', 'name', 'role'])
+      return hasOnlyAllowedFields(data, ['username', 'name', 'role', 'fcmTokens'])
         && hasRequiredFields(data, ['username', 'name', 'role'])
         && isNonEmptyString(data.username, 64)
         && data.username == userId
         && isNonEmptyString(data.name, 120)
-        && data.role in ['funcionario', 'chefe'];
+        && data.role in ['funcionario', 'chefe']
+        && isValidOptionalList(data, 'fcmTokens', 20);
     }
 
     function isValidAuditLog(data) {
@@ -493,6 +537,30 @@ service cloud.firestore {
         && isValidOptionalString(data, 'protocol', 1, 40)
         && isValidOptionalString(data, 'status', 1, 40)
         && isValidOptionalString(data, 'petName', 1, 120);
+    }
+
+    function isValidKennelSetting(data) {
+      return hasOnlyAllowedFields(data, ['totalBoxes', 'dailyRate', 'kennelName', 'updatedBy', 'updatedAt'])
+        && hasRequiredFields(data, ['totalBoxes', 'dailyRate'])
+        && data.totalBoxes is number && data.totalBoxes >= 1 && data.totalBoxes <= 200
+        && data.dailyRate is number && data.dailyRate >= 0 && data.dailyRate <= 100000
+        && isValidOptionalString(data, 'kennelName', 0, 120)
+        && isValidOptionalString(data, 'updatedBy', 0, 120)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidOccupancy(data, dateId) {
+      return hasOnlyAllowedFields(data, ['date', 'count', 'updatedAt'])
+        && hasRequiredFields(data, ['date', 'count', 'updatedAt'])
+        && dateId.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.date is string
+        && data.date.size() == 10
+        && data.date == dateId
+        && data.count is number
+        && data.count >= 0
+        && data.count <= 500
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
     }
 
     // ===============================================================
@@ -533,6 +601,7 @@ service cloud.firestore {
           && request.resource.data.status == 'pendente'
           && request.resource.data.lgpdConsent == true
           && !request.resource.data.keys().hasAny([
+            'canil', 'stayNights', 'stayTotal', 'paymentStatus',
             'belongingsPhotoUrl', 'checkinCompletedAt', 'checkinCompletedBy',
             'checkoutCompletedAt', 'checkoutCompletedAtISO', 'checkoutCompletedAtStr',
             'checkoutCompletedBy', 'belongingsReturnedConfirmed', 'checkoutNotes'
@@ -590,7 +659,8 @@ service cloud.firestore {
             (
               uidUnchanged('tutorUid') &&
               request.resource.data.status == 'agendado' &&
-              request.resource.data.lgpdConsent == true
+              request.resource.data.lgpdConsent == true &&
+              !request.resource.data.keys().hasAny(['confirmedBy', 'confirmedAt', 'rejectReason'])
             )
           );
 
@@ -602,7 +672,7 @@ service cloud.firestore {
             (
               isSignedIn() &&
               resource.data.tutorUid == request.auth.uid &&
-              resource.data.status != 'cancelado' &&
+              resource.data.status in ['agendado', 'confirmado'] &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']) &&
               request.resource.data.status == 'cancelado'
             )
@@ -669,9 +739,38 @@ service cloud.firestore {
         allow update: if isStaff() && isValidPublicProtocol(request.resource.data);
         allow delete: if isStaff();
       }
+
+      // 10. Kennel Settings (Non-PII capacity & daily rate configuration)
+      match /settings/{settingId} {
+        allow read: if isSignedIn();
+        allow create: if isChefe(appId) && isValidKennelSetting(request.resource.data);
+        allow update: if isChefe(appId) && isValidKennelSetting(request.resource.data);
+        allow delete: if false;
+      }
+
+      // 11. Daily Occupancy Counters (Non-PII anti-overbooking slot counters)
+      match /occupancy/{dateId} {
+        allow read: if isSignedIn();
+
+        allow create: if isSignedIn()
+          && isValidOccupancy(request.resource.data, dateId)
+          && (isStaff() || request.resource.data.count <= 1);
+
+        allow update: if isSignedIn()
+          && isValidOccupancy(request.resource.data, dateId)
+          && (
+            isStaff() ||
+            (
+              request.resource.data.count >= resource.data.count - 1 &&
+              request.resource.data.count <= resource.data.count + 1
+            )
+          );
+
+        allow delete: if isChefe(appId);
+      }
     }
 
-    // 10. Default Deny Everything Else
+    // 12. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,6 +1,6 @@
-# 🐾 CanilFlow — Gestão, Auditoria & Portal do Tutor para Hotelaria Canina
+# 🐾 CanilFlow v2.0 — Gestão, Auditoria & Portal do Tutor para Hotelaria Canina
 
-Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida para gestão operacional de hotéis e creches caninas, combinando **painel da equipa em tempo real**, **portal do tutor autenticado via SMS**, **auditoria fotográfica de tarefas e pertences**, **Diário do Pet ao vivo** e **leitura inteligente de carteirinhas de vacinação com IA (Gemini Vision via Firebase AI Logic)**.
+Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida com **Vite + Tailwind CSS compilado + Firebase + Gemini Vision (Firebase AI Logic)** para gestão completa de hotéis e creches caninas.
 
 > **Demo em produção:** https://canilsistema1.web.app
 
@@ -9,19 +9,24 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 ## Principais Funcionalidades
 
 ### Portal do Responsável (Tutor)
-- **Pré-Check-in com Leitor de Vacinas por IA (Gemini Vision):** Ao anexar a foto da carteirinha de vacinação, o **Firebase AI Logic** extrai automaticamente as datas de validade (**V8/V10, Raiva, Gripe**, além de vermífugo e antipulgas quando visíveis) em JSON estruturado e preenche o formulário antes do envio.
-- **Acesso seguro via SMS (Phone Auth + reCAPTCHA):** Autenticação sem senha pelo WhatsApp/celular, com fluxo automático de primeiro cadastro (LGPD).
-- **Agendamentos Futuros:** Modal interativo para agendar novas hospedagens selecionando o pet, datas de entrada/saída com cálculo de diárias, acompanhamento em tempo real e cancelamento.
-- **Diário do Pet (Linha do Tempo em Tempo Real):** Feed cronológico alimentado pela equipa com atividades (Refeição, Brincadeira, Soneca, Casa de Banho), horários, observações e fotos com visualização ampliada (lightbox).
+- **Pré-Check-in com IA (Firebase AI Logic • Gemini Vision) & Validação de Vacinas:**
+  - Extração automática das datas de validade (**V8/V10, Raiva, Gripe**, Vermífugo e Antipulgas) a partir da foto da carteirinha em JSON estruturado.
+  - **Alerta automático de vacinas vencidas ou próximas do vencimento** comparado com a data de entrada do pet.
+- **Acesso seguro via SMS (Phone Auth + reCAPTCHA):** Login sem senha pelo WhatsApp com fluxo automático de cadastro (LGPD).
+- **Agendamentos Futuros com Anti-Overbooking:** Seleção do pet, datas de entrada/saída, estimativa automática de diárias e verificação em tempo real da disponibilidade de boxes antes da confirmação.
+- **Diário do Pet (Linha do Tempo em Tempo Real):** Feed cronológico ao vivo com ícones de atividades (*Refeição, Brincadeira, Soneca, Casa de Banho*), horários, observações, filtro por pet e fotos em lightbox.
 
 ### Área da Equipa & Administração
-- **Dashboard com KPIs em Tempo Real (`onSnapshot`):** Contagem ao vivo de tarefas do dia, concluídas com foto, alertas de SLA, hóspedes ativos e chegadas pendentes.
-- **Fluxo completo de Check-in e Check-out com Devolução de Pertences:**
-  - Receção de chegadas pendentes com captura obrigatória da **foto dos pertences** (coleira, trela, ração, brinquedos).
-  - Secção de **Hóspedes Ativos** com botão **Efetuar Check-out**, abrindo o modal de conferência com a foto original dos pertences e gravação do carimbo exato de saída no Firestore.
-- **Diário de Bordo Rápido:** Envio instantâneo de atualizações com ícones e foto opcional direto para a subcoleção `logs_diarios` do cão.
-- **Checklist Operacional com Auditoria & SLA:** Comprovação obrigatória por foto (comprimida e carimbada via HTML5 Canvas), cobrança/refação e notificações Push via **Cloud Functions v2 + FCM**.
-- **Módulos Administrativos (RBAC):** Day Care, Check-out, Banhos, Controle Financeiro de pacotes, Gestão de Escala/Equipa e Trilha de Auditoria imutável.
+- **Dashboard com KPIs em Tempo Real (`onSnapshot`):** Tarefas do dia, concluídas com foto, alertas de SLA, hóspedes ativos e chegadas pendentes.
+- **Mapa de Ocupação (7 dias) & Capacidade:** Visualização diária de boxes ocupados/livres com configuração dinâmica de capacidade e valor da diária pelo administrador.
+- **Aba "Reservas":** Gestão em tempo real dos agendamentos dos tutores com ações de **Confirmar**, **Recusar** (com motivo) e **Enviar para Check-in** em 1 clique.
+- **Fluxo completo de Check-in → Ficha (`clients`) → Check-out & Financeiro:**
+  - Check-in com alocação de Box/Canil, foto obrigatória dos pertences e sincronização automática da ficha permanente do pet.
+  - Check-out com conferência visual da foto dos pertences, cálculo automático de diárias/valor e gravação de data/hora exata de saída.
+  - **Histórico de Check-outs** com envio de **comprovante pronto no WhatsApp** e **Recibo em PDF**.
+- **Diário de Bordo Rápido:** Envio imediato de atividades e fotos para a subcoleção `logs_diarios` do cão.
+- **Notificações Push Automáticas (Cloud Functions v2 + FCM):** Alertas para tarefas, novas reservas, confirmação/recusa de reservas e novas postagens no Diário do Pet.
+- **Financeiro Unificado & Relatórios (CSV / PDF):** Consolida pacotes + diárias de check-outs com exportação em **CSV (Excel/Sheets)** e **Relatório Executivo em PDF**.
 - **Tema Claro e Escuro:** Alternância instantânea com persistência em `localStorage`.
 
 ---
@@ -30,26 +35,24 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 
 | Camada | Tecnologias |
 | --- | --- |
-| **Frontend** | HTML5, JavaScript ES Modules, Tailwind CSS, FontAwesome, HTML5 Canvas |
-| **Backend Serverless** | Firebase Authentication (Email/Senha & Phone SMS), Cloud Firestore (Enterprise/Native), Cloud Storage, Cloud Functions v2 (Node.js 24), Firebase Cloud Messaging (FCM), Firebase Hosting |
-| **Inteligência Artificial** | Firebase AI Logic (`firebase/ai` • Gemini Developer API / Gemini Vision multimodal com saída JSON estruturada) |
-| **Mobile** | Capacitor (Android) |
+| **Frontend & Build** | Vite, Tailwind CSS v3 (compilado/purged), JavaScript ES Modules, FontAwesome, HTML5 Canvas |
+| **Backend Serverless** | Firebase Auth (Email/Senha & SMS), Cloud Firestore (Enterprise/Native), Cloud Storage, Cloud Functions v2 (Node.js 24), FCM, Firebase Hosting, **Firebase App Check** |
+| **Inteligência Artificial** | Firebase AI Logic (`firebase/ai` • Gemini Vision multimodal com saída JSON estruturada) |
+| **Testes & Mobile** | `@firebase/rules-unit-testing` (`node:test`), Capacitor (Android) |
 
 ---
 
 ## Arquitetura & Segurança
 
-O projeto implementa defesa em profundidade nas regras de segurança do Firebase:
-
 - **Firestore Security Rules ([firestore.rules](./firestore.rules)):**
-  - **RBAC:** Separação entre visitantes públicos (apenas criação validada de pré-check-in pendente), tutores autenticados via SMS, funcionários e administradores (`chefe`).
-  - **Isolamento de PII:** Tutores só acessam seus próprios documentos em `clients`, `pre_checkins`, `logs_diarios` e `agendamentos`.
-  - **Validação estrita em `create` e `update`:** Checagem de campos permitidos (`hasOnly`), tipos, URLs, limites de tamanho e transições de status (impedindo autoaprovação de check-in ou adulteração de dados financeiros).
-  - **Trilha de auditoria append-only:** `audit_logs` bloqueia `update` e `delete`.
-- **Storage Security Rules ([storage.rules](./storage.rules)):**
-  - Separação por escopo de leitura: `/proofs/` (auditoria interna, restrito à equipa), `/belongings/`, `/diary/` e `/vaccines/` (imagens validadas até 5 MB).
-- **Proteção de Credenciais:**
-  - As chaves locais ficam isoladas em `firebase-config.js` (listado no `.gitignore`), com modelo em [firebase-config.example.js](./firebase-config.example.js) e fallback automático para `/__/firebase/init.json` no Firebase Hosting.
+  - RBAC estrito (visitante público, tutor SMS, funcionário e chefe/ADM).
+  - Isolamento de PII por tutor em `clients`, `pre_checkins`, `logs_diarios` e `agendamentos`.
+  - Validação completa de campos, tipos, URLs, limites de tamanho e transições de status em `create` e `update`.
+  - Coleções `settings` e `occupancy` sem PII para controle de capacidade/anti-overbooking.
+  - `audit_logs` estritamente append-only.
+- **Testes Automatizados das Regras ([tests/firestore.rules.test.mjs](./tests/firestore.rules.test.mjs)):** Cobertura de isolamento de PII, bloqueio de autoaprovação, permissões do Diário do Pet, reservas, capacidade e tarefas.
+- **Storage Security Rules ([storage.rules](./storage.rules)):** Separação de `/proofs/` (restrito à equipa), `/belongings/`, `/diary/` e `/vaccines/` com validação de imagem até 5 MB.
+- **Firebase App Check & Proteção de Credenciais:** Integração pronta com `ReCaptchaEnterpriseProvider`, chaves locais isoladas em `public/firebase-config.js` (no `.gitignore`) com fallback automático para `/__/firebase/init.json` no Hosting.
 
 ---
 
@@ -57,59 +60,65 @@ O projeto implementa defesa em profundidade nas regras de segurança do Firebase
 
 ```text
 .
-├── index.html                   # Interface completa (Portal do Tutor + Painel da Equipa/ADM)
-├── firebase-config.example.js   # Template de configuração do Firebase Web
-├── firebase-messaging-sw.js     # Service Worker para notificações Push (FCM)
-├── firestore.rules              # Regras de segurança do Cloud Firestore
-├── storage.rules                # Regras de segurança do Cloud Storage
-├── firebase.json                # Configuração de Hosting, Firestore, Storage e Functions
-├── functions/
-│   ├── index.js                 # Cloud Functions v2 (triggers de Push Notifications)
-│   └── package.json
-├── capacitor.config.json        # Configuração do app Android (Capacitor)
-└── android/                     # Projeto nativo Android (arquivos de build ignorados no Git)
+├── index.html                        # Markup semântico limpo (entrypoint Vite)
+├── vite.config.js                    # Configuração de build Vite -> dist/
+├── tailwind.config.js                # Configuração do Tailwind CSS compilado
+├── public/
+│   ├── firebase-config.example.js    # Template de configuração Firebase + App Check
+│   ├── firebase-messaging-sw.js      # Service Worker Push Notifications (FCM)
+│   └── 404.html
+├── src/
+│   ├── main.js                       # Entrypoint da aplicação
+│   ├── styles/main.css               # Tailwind directives + variáveis de tema
+│   ├── config/firebase.js            # Firebase App, Auth, Firestore, Storage, AI Logic & App Check
+│   ├── state/appState.js             # Estado centralizado da aplicação
+│   ├── services/
+│   │   ├── utils.js                  # Segurança, validação de vacinas, WhatsApp, CSV/PDF, Canvas
+│   │   ├── vaccineAI.js              # Leitor de carteirinha com Firebase AI Logic (Gemini Vision)
+│   │   └── capacity.js               # Capacidade de boxes e anti-overbooking
+│   └── modules/
+│       ├── auth.js                   # Login Equipa, Auth SMS Tutor & Pré-Check-in
+│       ├── staffCheckins.js          # KPIs, Check-in->Clients, Check-out & Histórico
+│       ├── bookings.js               # Agendamentos (Tutor) & Aba Reservas (Equipa)
+│       ├── petDiary.js               # Diário do Pet (Equipa + Linha do Tempo Tutor)
+│       └── operations.js             # Checklist SLA, Financeiro CSV/PDF, Hóspedes, Equipa, Logs
+├── functions/index.js                # Cloud Functions v2 (FCM: Tarefas, Diário, Reservas)
+├── tests/firestore.rules.test.mjs    # Testes automatizados das Firestore Security Rules
+├── firestore.rules                   # Regras de segurança do Cloud Firestore
+├── storage.rules                     # Regras de segurança do Cloud Storage
+└── android/                          # Projeto nativo Capacitor Android
 ```
 
 ---
 
 ## Como Rodar Localmente
 
-1. **Clone o repositório:**
+1. **Clone e instale as dependências:**
    ```bash
    git clone https://github.com/avado1/canilflow.git
    cd canilflow
+   npm install
    ```
 
 2. **Configure o Firebase:**
-   - Copie o arquivo de exemplo e preencha com as credenciais do seu projeto Firebase:
-     ```bash
-     cp firebase-config.example.js firebase-config.js
-     ```
-   - Ative no Console do Firebase: **Authentication** (Email/Senha e Telefone), **Cloud Firestore**, **Cloud Storage** e **Firebase AI Logic** (`firebase init ailogic`).
-
-3. **Execute localmente com Firebase CLI:**
    ```bash
-   firebase serve --only hosting
+   cp public/firebase-config.example.js public/firebase-config.js
+   ```
+   Preencha `public/firebase-config.js` com as credenciais do seu projeto Firebase (e opcionalmente `appCheckSiteKey` do reCAPTCHA Enterprise).
+
+3. **Desenvolvimento & Build:**
+   ```bash
+   npm run dev     # Servidor local Vite com HMR
+   npm run build   # Build de produção otimizado em dist/
    ```
 
-4. **Deploy (opcional):**
+4. **Testes das Regras de Segurança (com Firebase Emulator — Java 21+):**
    ```bash
-   firebase deploy --only firestore:rules,storage,hosting
+   firebase emulators:exec --only firestore "npm run test:rules"
    ```
 
----
-
-## Checklist de Segurança Recomendado em Produção
-
-Mesmo com `firebase-config.js` fora do Git, configurações Web do Firebase são públicas no navegador por natureza. Em produção, recomenda-se sempre manter ativo no Google Cloud / Firebase Console:
-
-1. **Restrição por HTTP Referrer** na chave de API do navegador (permitindo apenas o domínio oficial, ex.: `https://canilsistema1.web.app/*`).
-2. **Firebase App Check** (reCAPTCHA Enterprise) para proteger a cota do **Firebase AI Logic**, Firestore e Storage.
-3. **Alertas de orçamento (Billing Budgets)** no Google Cloud.
-
----
-
-## Próximos Passos (Roadmap)
-- [ ] Modularizar o JavaScript de `index.html` em módulos ES dedicados (`src/services/`, `src/views/`).
-- [ ] Adicionar confirmação de reservas pela equipa com notificação automática ao tutor.
-- [ ] Exportação de relatórios financeiros mensais em PDF/CSV.
+5. **Deploy completo no Firebase:**
+   ```bash
+   npm run build
+   firebase deploy --only firestore:rules,storage,hosting,functions
+   ```

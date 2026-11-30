@@ -1,8 +1,10 @@
-// Copie este arquivo para "firebase-config.js" e preencha com os dados do seu projeto Firebase.
-// O arquivo "firebase-config.js" está no .gitignore para evitar expor credenciais no repositório.
+// Copie este arquivo para "public/firebase-config.js" e preencha com os dados do seu projeto Firebase.
+// O arquivo "public/firebase-config.js" está no .gitignore para evitar expor credenciais no repositório.
 self.CANILFLOW_FIREBASE_CONFIG = {
   appId: "SEU_APP_NAMESPACE",
   databaseId: "(default)",
+  // Opcional (recomendado em produção): Site Key do reCAPTCHA Enterprise para Firebase App Check
+  appCheckSiteKey: "",
   firebaseConfig: {
     apiKey: "SUA_FIREBASE_API_KEY",
     authDomain: "SEU_PROJETO.firebaseapp.com",
