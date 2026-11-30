@@ -76,7 +76,7 @@ O projeto implementa defesa em profundidade nas regras de segurança do Firebase
 
 1. **Clone o repositório:**
    ```bash
-   git clone https://github.com/SEU_USUARIO/canilflow.git
+   git clone https://github.com/avado1/canilflow.git
    cd canilflow
    ```
 
