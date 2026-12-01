@@ -1,0 +1,50 @@
+# 📋 Changelog — CanilFlow
+
+Todas as mudanças relevantes deste projeto são documentadas neste arquivo, seguindo o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [Unreleased]
+
+- Recorrência diária automática de tarefas de alimentação/medicação via Cloud Scheduler.
+- Lançamento de serviços extras/adicionais no fechamento do check-out.
+- Pipeline CI/CD com GitHub Actions + Emulator de Firestore Security Rules.
+- Code-splitting no Vite para otimização do bundle inicial.
+
+---
+
+## [2.1.0] — 2026-12-01
+
+### Adicionado
+- **Backend Zero-Trust (`functions/index.js`):** 5 novas Cloud Functions v2 *Callables* (`registerPushToken`, `createTeamMemberAccount`, `resetTeamMemberPassword`, `deleteTeamMemberAccount` e `generatePetRoutineTasks`) com validação estrita de papel (`assertStaff` / `assertBoss`) no servidor.
+- **Notificações Push FCM reais (`src/services/push.js`):** Registro de dispositivo e listener em primeiro plano tanto para a equipe quanto para tutores verificados via SMS.
+- **Gestão Real de Contas da Equipe:** Criação de login/senha no Firebase Auth, redefinição de senha e revogação de acesso diretamente pela aba **Equipe**.
+- **Termo de Hospedagem Digital & Assinatura (`src/services/signature.js`):** Canvas de assinatura (mouse e touch), contatos de emergência/veterinário e rotina de alimentação/medicação no Pré-Check-in.
+- **Rotina Automática no Check-in:** Geração em lote de tarefas de *Alimentação* e *Medicação* no Checklist ao receber o cão.
+- **Pix Offline EMVCo/BCB (`src/services/pix.js`):** Geração local de *Pix Copia e Cola* e QR Code (`qrcode`) no Check-out, WhatsApp e Comprovante PDF sem envio de dados a terceiros.
+- **Despesas & Fluxo de Caixa:** Coleção `expenses` (restrita ao Chefe/ADM), filtro mensal, KPIs de Entradas/A Receber/Despesas/Saldo Líquido, baixa de check-out em 1 clique e exportação unificada CSV/PDF.
+- **UX & Produtividade:** Botões de **Cobrar (🔔)** e **Reprovar/Refação (↺)** nas tarefas, busca instantânea em Hóspedes/Reservas/Check-outs e sistema completo de Toasts/Modais customizados (`src/services/toast.js`) substituindo `alert`/`confirm`/`prompt`.
+
+### Segurança
+- **Blindagem contra sessões anônimas:** Introdução de `isVerifiedTutor()` e `isVerifiedUser()` em `firestore.rules` e `storage.rules`, impedindo leitura anônima de `settings` (chave Pix), `occupancy`, `clients`, `pre_checkins`, `agendamentos` e `expenses`.
+- **Uploads públicos isolados por UID:** Sessão anônima transitória descartada logo após envio (`signOut`), restrita às pastas `vaccines/{uid}/` e `signatures/{uid}/` sem permissão de listagem (`allow list: if isStaff()`).
+- Novos casos de teste em `tests/firestore.rules.test.mjs` cobrindo sessões anônimas e coleção `expenses`.
+
+---
+
+## [2.0.0] — 2026-11-30
+
+### Adicionado
+- Migração completa para **Vite + Tailwind CSS v3 compilado** e arquitetura modular em ES Modules (`src/config`, `src/state`, `src/services`, `src/modules`).
+- **Aba Reservas (Equipe):** Confirmação, recusa com motivo e conversão em 1 clique para Pré-Check-in.
+- **Validação Automática de Vacinas:** Badges automáticos de vacinas válidas, vencendo ou vencidas comparadas à data de entrada.
+- **Mapa de Ocupação (7 dias) & Anti-Overbooking:** Coleções `settings/kennel` e `occupancy/{dateId}`.
+- **Histórico de Check-outs:** Comprovante pronto para WhatsApp e recibo imprimível em PDF.
+- **Sincronização Check-in → Ficha Permanente (`clients`)** e **Exportação Financeira CSV/PDF**.
+- **Firebase App Check (`ReCaptchaEnterpriseProvider`)** e suíte automatizada de testes das regras (`@firebase/rules-unit-testing`).
+- Triggers Cloud Functions v2 para Push em novas reservas, confirmação/recusa e postagens no Diário do Pet.
+
+---
+
+## [1.0.0] — 2026-11-29
+
+### Adicionado
+- Versão inicial em produção com Portal do Tutor (Auth SMS), Pré-Check-in com leitura de carteirinha via **Firebase AI Logic (Gemini Vision)**, Diário do Pet em tempo real, Check-in com foto de pertences, Check-out, Checklist SLA da equipe e tema Claro/Escuro.
