@@ -3,6 +3,7 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getAI, GoogleAIBackend } from 'firebase/ai';
+import { getFunctions } from 'firebase/functions';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 
 async function loadAppConfig() {
@@ -52,6 +53,7 @@ auth.languageCode = 'pt-BR';
 export const db = getFirestore(firebaseApp, APP_CONFIG.databaseId);
 export const storage = getStorage(firebaseApp);
 export const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
+export const functions = getFunctions(firebaseApp, 'southamerica-east1');
 
 export const DATA_PATH = ['artifacts', APP_CONFIG.appId, 'public', 'data'];
 

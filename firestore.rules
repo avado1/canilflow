@@ -8,14 +8,18 @@ rules_version = '2';
 //   /databases/{database}/documents/artifacts/{appId}/public/data/...
 //
 // Auth Model:
-//   - Staff/Admin: Firebase Email/Password using internal synthetic email
+//   - Staff/Admin (`isStaff()`): Firebase Email/Password using internal synthetic email
 //     `<username>@canilflow.local` (email_verified is NOT required).
-//     Bosses ("chefe") are `adm0000`, any `adm*` username, or any staff member
-//     whose `team_users/{username}` document has `role == 'chefe'`.
-//   - Tutors (Clients): Firebase Phone Auth (`request.auth.token.phone_number`
-//     in E.164 format, plus `request.auth.uid`).
-//   - Public Visitors: Unauthenticated (`request.auth == null`) may ONLY create
-//     a pending `pre_checkins` submission (with `tutorUid == null`) and `get`
+//     Bosses ("chefe", `isChefe(appId)`) are `adm0000`, any `adm*` username, or any staff
+//     member whose `team_users/{username}` document has `role == 'chefe'`.
+//   - Verified Tutors (`isVerifiedTutor()`): Firebase Phone Auth SMS
+//     (`request.auth.token.phone_number` in E.164 format, plus `request.auth.uid`).
+//   - Verified Users (`isVerifiedUser()`): `isStaff() || isVerifiedTutor()`.
+//     Explicitly EXCLUDES Firebase Anonymous Auth sessions.
+//   - Public / Anonymous Visitors: Unauthenticated (`request.auth == null`) OR Anonymous Auth
+//     (used transiently during Pre-Check-in solely to upload vaccine/signature images to
+//     their UID-scoped Storage path) may ONLY create a pending `pre_checkins` submission
+//     with `tutorUid == null` and `lgpdConsent == true` (cannot read it back), and `get`
 //     an individual `public_protocols/{protoId}` document by exact ID.
 //
 // Collection: clients/{clientId}
@@ -32,6 +36,12 @@ rules_version = '2';
 //     - canil: string (optional, 0..60; forbidden on tutor self-create)
 //     - sociability: string (optional, 0..120)
 //     - careNotes: string (optional, 0..1000)
+//     - emergencyContact: string (optional, 0..180; excluded from tutor self-create)
+//     - vetContact: string (optional, 0..180; excluded from tutor self-create)
+//     - feedingTimes: string (optional, 0..120; excluded from tutor self-create)
+//     - feedingPortion: string (optional, 0..120; excluded from tutor self-create)
+//     - medicationNotes: string (optional, 0..300; excluded from tutor self-create)
+//     - medicationSchedule: string (optional, 0..120; excluded from tutor self-create)
 //     - vacV10, vacRabia, vacGripe, vacVermifugo, vacAntipulgas: string (optional, 0..30)
 //     - vaccineCoverPhotoUrl, vaccinePhotoUrl: string (optional, "" or http(s) URL <= 2000)
 //     - protocol: string (optional, 0..30)
@@ -55,9 +65,19 @@ rules_version = '2';
 //     - bookingId: string (optional, 0..128)
 //     - status: string (required, in ['pendente', 'ativo', 'concluido']; 'pendente' on create)
 //     - lgpdConsent: bool (required, true on create)
-//     - tutorUid: string (1..128) or null (required; immutable on update)
+//     - tutorUid: string (1..128) or null (required; immutable on update; null for anonymous/public)
 //     - sociability: string (optional, 0..120)
 //     - careNotes: string (optional, 0..1000)
+//     - emergencyContact: string (optional, 0..180)
+//     - vetContact: string (optional, 0..180)
+//     - feedingTimes: string (optional, 0..120)
+//     - feedingPortion: string (optional, 0..120)
+//     - medicationNotes: string (optional, 0..300)
+//     - medicationSchedule: string (optional, 0..120)
+//     - contractAccepted: bool (optional)
+//     - contractAcceptedAt: timestamp or ISO string (optional, <= 40)
+//     - contractVersion: string (optional, 0..20)
+//     - signaturePhotoUrl: string (optional, "" or http(s) URL <= 2000)
 //     - vaccineCoverPhotoUrl, vaccinePhotoUrl: string (optional, "" or http(s) URL <= 2000)
 //     - vaccines: map (optional, keys only ['v8','rabies','flu','deworming','flea'], strings <= 20)
 //     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
@@ -144,7 +164,7 @@ rules_version = '2';
 //     - fcmTokens: list (optional, <= 20 items)
 //
 // Collection: audit_logs/{logId}
-//   Document ID: Auto-ID (append-only, immutable)
+//   Document ID: Auto-ID (append-only, immutable; create requires isVerifiedUser())
 //   Fields:
 //     - action: string (required, 1..100)
 //     - details: string (required, 1..500)
@@ -153,24 +173,38 @@ rules_version = '2';
 //     - timestampStr: string (required, 1..40)
 //
 // Collection: public_protocols/{protoId}
-//   Document ID: Protocol code (exact-ID lookup via get only; list denied)
+//   Document ID: Protocol code (exact-ID lookup via get only; list denied; create requires isVerifiedUser())
 //   Fields: Non-PII protocol metadata (max 20 keys; PII fields explicitly forbidden)
 //
 // Collection: settings/{settingId}
-//   Document ID: Setting key (e.g., 'kennel') — Non-PII configuration
+//   Document ID: Setting key (e.g., 'kennel') — Readable only by isVerifiedUser(); editable only by isChefe(appId)
 //   Fields:
 //     - totalBoxes: number (required, 1..200)
 //     - dailyRate: number (required, 0..100000)
 //     - kennelName: string (optional, 0..120)
+//     - pixKey: string (optional, 0..140)
+//     - pixMerchantName: string (optional, 0..60)
+//     - pixMerchantCity: string (optional, 0..40)
 //     - updatedBy: string (optional, 0..120)
 //     - updatedAt: timestamp (optional)
 //
 // Collection: occupancy/{dateId}
-//   Document ID: YYYY-MM-DD (Non-PII daily slot counter for anti-overbooking)
+//   Document ID: YYYY-MM-DD (Non-PII daily slot counter; requires isVerifiedUser())
 //   Fields:
 //     - date: string (required, == dateId, 10 chars)
 //     - count: number (required, 0..500; non-staff create <= 1, non-staff update delta in [-1, +1])
 //     - updatedAt: timestamp (required, == request.time)
+//
+// Collection: expenses/{expenseId}
+//   Document ID: Auto-ID (Boss-only cash flow / operational expenses)
+//   Fields:
+//     - description: string (required, 1..160)
+//     - category: string (required, in ['Ração / Insumos', 'Limpeza', 'Folha / Equipa', 'Veterinário', 'Estrutura / Aluguel', 'Outros'])
+//     - amount: number (required, > 0 && <= 1000000)
+//     - date: string (required, YYYY-MM-DD)
+//     - notes: string (optional, 0..400)
+//     - createdBy: string (required, 1..120)
+//     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
 //
 // ===============================================================
 
@@ -197,14 +231,24 @@ service cloud.firestore {
         && request.auth.token.phone_number.size() > 0;
     }
 
+    // Verified Tutor = authenticated via Firebase Phone Auth (SMS)
+    function isVerifiedTutor() {
+      return hasPhone();
+    }
+
     // Safely checks synthetic staff email (<username>@canilflow.local).
     // Does NOT require email_verified (internal synthetic accounts).
-    // Guards `'email' in request.auth.token` so Phone Auth users never error.
+    // Guards `'email' in request.auth.token` so Phone/Anonymous Auth users never error.
     function isStaff() {
       return isSignedIn()
         && 'email' in request.auth.token
         && request.auth.token.email is string
         && request.auth.token.email.matches('.+@canilflow\\.local$');
+    }
+
+    // Verified User = Staff/Admin OR Phone-verified Tutor (blocks Anonymous Auth)
+    function isVerifiedUser() {
+      return isStaff() || isVerifiedTutor();
     }
 
     function staffUser() {
@@ -269,6 +313,13 @@ service cloud.firestore {
       );
     }
 
+    function isValidOptionalTimestampOrEmptyStr(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= maxLen)
+      );
+    }
+
     function isValidOptionalNumberRange(data, field, minVal, maxVal) {
       return !(field in data) || (
         data[field] is number &&
@@ -312,6 +363,8 @@ service cloud.firestore {
           'respName', 'tutorName', 'tutorPhone', 'respPhone', 'tutorPhoneE164',
           'respAddress', 'petName', 'petBreed', 'petSex', 'petCastrated',
           'canil', 'sociability', 'careNotes',
+          'emergencyContact', 'vetContact',
+          'feedingTimes', 'feedingPortion', 'medicationNotes', 'medicationSchedule',
           'vacV10', 'vacRabia', 'vacGripe', 'vacVermifugo', 'vacAntipulgas',
           'vaccineCoverPhotoUrl', 'vaccinePhotoUrl',
           'protocol', 'packageId', 'packageName', 'packagePrice', 'packagePaymentStatus',
@@ -332,6 +385,12 @@ service cloud.firestore {
         && isValidOptionalString(data, 'canil', 0, 60)
         && isValidOptionalString(data, 'sociability', 0, 120)
         && isValidOptionalString(data, 'careNotes', 0, 1000)
+        && isValidOptionalString(data, 'emergencyContact', 0, 180)
+        && isValidOptionalString(data, 'vetContact', 0, 180)
+        && isValidOptionalString(data, 'feedingTimes', 0, 120)
+        && isValidOptionalString(data, 'feedingPortion', 0, 120)
+        && isValidOptionalString(data, 'medicationNotes', 0, 300)
+        && isValidOptionalString(data, 'medicationSchedule', 0, 120)
         && isValidOptionalString(data, 'vacV10', 0, 30)
         && isValidOptionalString(data, 'vacRabia', 0, 30)
         && isValidOptionalString(data, 'vacGripe', 0, 30)
@@ -350,7 +409,7 @@ service cloud.firestore {
 
     function isValidTutorClientSelfCreate(data, clientId) {
       return isOwner(clientId)
-        && hasPhone()
+        && isVerifiedTutor()
         && isValidClient(data)
         && hasOnlyAllowedFields(data, [
           'respName', 'tutorName', 'respAddress', 'tutorPhoneE164', 'lgpdConsent', 'createdAt'
@@ -377,6 +436,9 @@ service cloud.firestore {
           'petName', 'petBreed', 'tutorName', 'tutorPhone', 'tutorPhoneE164',
           'checkinDate', 'checkoutDatePlanned', 'bookingId', 'canil',
           'sociability', 'careNotes',
+          'emergencyContact', 'vetContact',
+          'feedingTimes', 'feedingPortion', 'medicationNotes', 'medicationSchedule',
+          'contractAccepted', 'contractAcceptedAt', 'contractVersion', 'signaturePhotoUrl',
           'vaccineCoverPhotoUrl', 'vaccinePhotoUrl', 'vaccines',
           'status', 'lgpdConsent', 'createdAt', 'tutorUid',
           'belongingsPhotoUrl', 'checkinCompletedAt', 'checkinCompletedBy',
@@ -399,6 +461,16 @@ service cloud.firestore {
         && isValidOptionalString(data, 'canil', 0, 60)
         && isValidOptionalString(data, 'sociability', 0, 120)
         && isValidOptionalString(data, 'careNotes', 0, 1000)
+        && isValidOptionalString(data, 'emergencyContact', 0, 180)
+        && isValidOptionalString(data, 'vetContact', 0, 180)
+        && isValidOptionalString(data, 'feedingTimes', 0, 120)
+        && isValidOptionalString(data, 'feedingPortion', 0, 120)
+        && isValidOptionalString(data, 'medicationNotes', 0, 300)
+        && isValidOptionalString(data, 'medicationSchedule', 0, 120)
+        && isValidOptionalBool(data, 'contractAccepted')
+        && isValidOptionalTimestampOrEmptyStr(data, 'contractAcceptedAt', 40)
+        && isValidOptionalString(data, 'contractVersion', 0, 20)
+        && isValidOptionalUrl(data, 'signaturePhotoUrl', 2000)
         && isValidOptionalUrl(data, 'vaccineCoverPhotoUrl', 2000)
         && isValidOptionalUrl(data, 'vaccinePhotoUrl', 2000)
         && isValidVaccinesMap(data)
@@ -540,11 +612,18 @@ service cloud.firestore {
     }
 
     function isValidKennelSetting(data) {
-      return hasOnlyAllowedFields(data, ['totalBoxes', 'dailyRate', 'kennelName', 'updatedBy', 'updatedAt'])
+      return hasOnlyAllowedFields(data, [
+          'totalBoxes', 'dailyRate', 'kennelName',
+          'pixKey', 'pixMerchantName', 'pixMerchantCity',
+          'updatedBy', 'updatedAt'
+        ])
         && hasRequiredFields(data, ['totalBoxes', 'dailyRate'])
         && data.totalBoxes is number && data.totalBoxes >= 1 && data.totalBoxes <= 200
         && data.dailyRate is number && data.dailyRate >= 0 && data.dailyRate <= 100000
         && isValidOptionalString(data, 'kennelName', 0, 120)
+        && isValidOptionalString(data, 'pixKey', 0, 140)
+        && isValidOptionalString(data, 'pixMerchantName', 0, 60)
+        && isValidOptionalString(data, 'pixMerchantCity', 0, 40)
         && isValidOptionalString(data, 'updatedBy', 0, 120)
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
@@ -563,6 +642,23 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidExpense(data) {
+      return hasOnlyAllowedFields(data, [
+          'description', 'category', 'amount', 'date', 'notes', 'createdBy', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['description', 'category', 'amount', 'date', 'createdBy'])
+        && isNonEmptyString(data.description, 160)
+        && data.category in [
+          'Ração / Insumos', 'Limpeza', 'Folha / Equipa',
+          'Veterinário', 'Estrutura / Aluguel', 'Outros'
+        ]
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidOptionalString(data, 'notes', 0, 400)
+        && isNonEmptyString(data.createdBy, 120)
+        && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40);
+    }
+
     // ===============================================================
     // Application Collections: /artifacts/{appId}/public/data/...
     // ===============================================================
@@ -572,8 +668,8 @@ service cloud.firestore {
       // 1. Clients / Guests (contains PII: phone, address, financial fields)
       match /clients/{clientId} {
         allow read: if isStaff() || (
-          isSignedIn() && (
-            (hasPhone() && resource.data.tutorPhoneE164 == request.auth.token.phone_number) ||
+          isVerifiedTutor() && (
+            resource.data.tutorPhoneE164 == request.auth.token.phone_number ||
             clientId == request.auth.uid
           )
         );
@@ -591,10 +687,10 @@ service cloud.firestore {
         allow delete: if isChefe(appId);
       }
 
-      // 2. Pre-Check-ins (Landing page visitor create + Tutor portal + Staff check-in/out)
+      // 2. Pre-Check-ins (Landing page / anonymous visitor create + Verified Tutor + Staff check-in/out)
       match /pre_checkins/{docId} {
         allow read: if isStaff() || (
-          isSignedIn() && resource.data.tutorUid == request.auth.uid
+          isVerifiedTutor() && resource.data.tutorUid == request.auth.uid
         );
 
         allow create: if isValidPreCheckin(request.resource.data)
@@ -608,8 +704,8 @@ service cloud.firestore {
           ])
           && (
             isStaff() ||
-            uidUnchanged('tutorUid') ||
-            (request.auth == null && request.resource.data.tutorUid == null)
+            (isVerifiedTutor() && request.resource.data.tutorUid == request.auth.uid) ||
+            (!isStaff() && !isVerifiedTutor() && request.resource.data.tutorUid == null)
           );
 
         allow update: if isStaff()
@@ -624,10 +720,10 @@ service cloud.firestore {
 
         allow delete: if isChefe(appId);
 
-        // 3. Pet Diary Subcollection (Staff publishes; owning Tutor reads in real time)
+        // 3. Pet Diary Subcollection (Staff publishes; verified owning Tutor reads in real time)
         match /logs_diarios/{logId} {
           allow read: if isStaff() || (
-            isSignedIn() &&
+            isVerifiedTutor() &&
             exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/pre_checkins/$(docId)) &&
             get(/databases/$(database)/documents/artifacts/$(appId)/public/data/pre_checkins/$(docId)).data.tutorUid == request.auth.uid
           );
@@ -645,10 +741,10 @@ service cloud.firestore {
         }
       }
 
-      // 4. Future Bookings (Agendamentos)
+      // 4. Future Bookings (Agendamentos — Staff & Verified Tutors only)
       match /agendamentos/{bookingId} {
         allow read: if isStaff() || (
-          isSignedIn() && resource.data.tutorUid == request.auth.uid
+          isVerifiedTutor() && resource.data.tutorUid == request.auth.uid
         );
 
         allow create: if isValidBooking(request.resource.data)
@@ -657,6 +753,7 @@ service cloud.firestore {
           && (
             isStaff() ||
             (
+              isVerifiedTutor() &&
               uidUnchanged('tutorUid') &&
               request.resource.data.status == 'agendado' &&
               request.resource.data.lgpdConsent == true &&
@@ -670,7 +767,7 @@ service cloud.firestore {
           && (
             isStaff() ||
             (
-              isSignedIn() &&
+              isVerifiedTutor() &&
               resource.data.tutorUid == request.auth.uid &&
               resource.data.status in ['agendado', 'confirmado'] &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']) &&
@@ -724,39 +821,39 @@ service cloud.firestore {
         allow delete: if isChefe(appId) && userId != 'adm0000';
       }
 
-      // 8. Audit Logs (Append-only, Boss-readable)
+      // 8. Audit Logs (Append-only, Boss-readable; Verified Users create only)
       match /audit_logs/{logId} {
         allow read: if isChefe(appId);
-        allow create: if isSignedIn() && isValidAuditLog(request.resource.data);
+        allow create: if isVerifiedUser() && isValidAuditLog(request.resource.data);
         allow update, delete: if false;
       }
 
-      // 9. Public Protocols (Exact-ID lookup only; enumeration disabled)
+      // 9. Public Protocols (Exact-ID lookup only; enumeration disabled; Verified Users create only)
       match /public_protocols/{protoId} {
         allow get: if true;
         allow list: if false;
-        allow create: if isSignedIn() && isValidPublicProtocol(request.resource.data);
+        allow create: if isVerifiedUser() && isValidPublicProtocol(request.resource.data);
         allow update: if isStaff() && isValidPublicProtocol(request.resource.data);
         allow delete: if isStaff();
       }
 
-      // 10. Kennel Settings (Non-PII capacity & daily rate configuration)
+      // 10. Kennel Settings (Capacity, daily rate & Pix config — Verified Users read, Boss writes)
       match /settings/{settingId} {
-        allow read: if isSignedIn();
+        allow read: if isVerifiedUser();
         allow create: if isChefe(appId) && isValidKennelSetting(request.resource.data);
         allow update: if isChefe(appId) && isValidKennelSetting(request.resource.data);
         allow delete: if false;
       }
 
-      // 11. Daily Occupancy Counters (Non-PII anti-overbooking slot counters)
+      // 11. Daily Occupancy Counters (Anti-overbooking slot counters — Verified Users only)
       match /occupancy/{dateId} {
-        allow read: if isSignedIn();
+        allow read: if isVerifiedUser();
 
-        allow create: if isSignedIn()
+        allow create: if isVerifiedUser()
           && isValidOccupancy(request.resource.data, dateId)
           && (isStaff() || request.resource.data.count <= 1);
 
-        allow update: if isSignedIn()
+        allow update: if isVerifiedUser()
           && isValidOccupancy(request.resource.data, dateId)
           && (
             isStaff() ||
@@ -768,9 +865,23 @@ service cloud.firestore {
 
         allow delete: if isChefe(appId);
       }
+
+      // 12. Cash Flow / Operational Expenses (Boss-only financial collection)
+      match /expenses/{expenseId} {
+        allow read: if isChefe(appId);
+
+        allow create: if isChefe(appId)
+          && isValidExpense(request.resource.data);
+
+        allow update: if isChefe(appId)
+          && isValidExpense(request.resource.data)
+          && isImmutableIfPresent('createdAt');
+
+        allow delete: if isChefe(appId);
+      }
     }
 
-    // 12. Default Deny Everything Else
+    // 13. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }

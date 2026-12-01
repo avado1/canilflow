@@ -11,6 +11,7 @@ export const AppState = {
   initialTasksLoaded: false,
   clients: [],
   packages: [],
+  expenses: [],
   tutorPets: [],
   teamUsers: [],
   auditLogs: [],
@@ -25,13 +26,22 @@ export const AppState = {
   staffBookingFilter: 'all',
   tutorBookings: [],
 
-  // Capacidade do canil & mapa de ocupação (anti-overbooking)
+  // Buscas e filtros
+  searchGuests: '',
+  searchBookings: '',
+  searchCheckouts: '',
+  finMonthFilter: 'all',
+
+  // Capacidade do canil, diária e Pix
   kennelSettings: {
     totalBoxes: 15,
     dailyRate: 90,
-    kennelName: 'CanilFlow Hotel & Creche'
+    kennelName: 'CanilFlow Hotel & Creche',
+    pixKey: '',
+    pixMerchantName: 'CANILFLOW HOTEL',
+    pixMerchantCity: 'BRASILIA'
   },
-  occupancyMap: {}, // { 'YYYY-MM-DD': count }
+  occupancyMap: {},
 
   // Diário do Pet (Tutor)
   tutorPreCheckins: [],
@@ -43,6 +53,7 @@ export const AppState = {
   taskFilter: 'all',
   unsubscribers: [],
   auditListenerActive: false,
+  expensesListenerActive: false,
   bossUIMounted: false,
   staffListenersStarted: false,
   tutorListenersStarted: false,

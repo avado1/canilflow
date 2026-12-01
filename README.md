@@ -1,6 +1,6 @@
-# 🐾 CanilFlow v2.0 — Gestão, Auditoria & Portal do Tutor para Hotelaria Canina
+# 🐾 CanilFlow v2.1 — Gestão, Auditoria, Fluxo de Caixa & Portal do Tutor
 
-Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida com **Vite + Tailwind CSS compilado + Firebase + Gemini Vision (Firebase AI Logic)** para gestão completa de hotéis e creches caninas.
+Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida com **Vite + Tailwind CSS compilado + Firebase + Cloud Functions Zero-Trust + Gemini Vision (Firebase AI Logic)** para gestão completa de hotéis e creches caninas.
 
 > **Demo em produção:** https://canilsistema1.web.app
 
@@ -9,25 +9,26 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 ## Principais Funcionalidades
 
 ### Portal do Responsável (Tutor)
-- **Pré-Check-in com IA (Firebase AI Logic • Gemini Vision) & Validação de Vacinas:**
-  - Extração automática das datas de validade (**V8/V10, Raiva, Gripe**, Vermífugo e Antipulgas) a partir da foto da carteirinha em JSON estruturado.
-  - **Alerta automático de vacinas vencidas ou próximas do vencimento** comparado com a data de entrada do pet.
-- **Acesso seguro via SMS (Phone Auth + reCAPTCHA):** Login sem senha pelo WhatsApp com fluxo automático de cadastro (LGPD).
-- **Agendamentos Futuros com Anti-Overbooking:** Seleção do pet, datas de entrada/saída, estimativa automática de diárias e verificação em tempo real da disponibilidade de boxes antes da confirmação.
-- **Diário do Pet (Linha do Tempo em Tempo Real):** Feed cronológico ao vivo com ícones de atividades (*Refeição, Brincadeira, Soneca, Casa de Banho*), horários, observações, filtro por pet e fotos em lightbox.
+- **Pré-Check-in Completo com IA (Firebase AI Logic • Gemini Vision) & Contrato Digital:**
+  - Extração automática das datas de validade (**V8/V10, Raiva, Gripe**, Vermífugo e Antipulgas) a partir da foto da carteirinha em JSON estruturado, com **alerta automático de vacinas vencidas**.
+  - **Contato de Emergência & Veterinário**, rotina de **Alimentação & Medicação** e **Termo de Hospedagem com Assinatura Digital em Canvas** (mouse e touch).
+  - Upload seguro de fotos/assinatura mesmo para visitantes públicos usando sessão anônima transitória isolada por UID (descartada imediatamente após envio, com zero permissão de leitura).
+- **Acesso seguro via SMS (Phone Auth + reCAPTCHA):** Login sem senha pelo WhatsApp com fluxo automático de cadastro (LGPD) e ativação de **Notificações Push (FCM)**.
+- **Agendamentos Futuros com Anti-Overbooking:** Seleção do pet, datas de entrada/saída, estimativa automática de diárias e verificação em tempo real da disponibilidade de boxes.
+- **Diário do Pet (Linha do Tempo em Tempo Real):** Feed cronológico ao vivo com atividades (*Refeição, Brincadeira, Soneca, Casa de Banho*), horários, observações, filtro por pet e fotos em lightbox.
 
 ### Área da Equipa & Administração
 - **Dashboard com KPIs em Tempo Real (`onSnapshot`):** Tarefas do dia, concluídas com foto, alertas de SLA, hóspedes ativos e chegadas pendentes.
-- **Mapa de Ocupação (7 dias) & Capacidade:** Visualização diária de boxes ocupados/livres com configuração dinâmica de capacidade e valor da diária pelo administrador.
-- **Aba "Reservas":** Gestão em tempo real dos agendamentos dos tutores com ações de **Confirmar**, **Recusar** (com motivo) e **Enviar para Check-in** em 1 clique.
-- **Fluxo completo de Check-in → Ficha (`clients`) → Check-out & Financeiro:**
-  - Check-in com alocação de Box/Canil, foto obrigatória dos pertences e sincronização automática da ficha permanente do pet.
-  - Check-out com conferência visual da foto dos pertences, cálculo automático de diárias/valor e gravação de data/hora exata de saída.
-  - **Histórico de Check-outs** com envio de **comprovante pronto no WhatsApp** e **Recibo em PDF**.
-- **Diário de Bordo Rápido:** Envio imediato de atividades e fotos para a subcoleção `logs_diarios` do cão.
-- **Notificações Push Automáticas (Cloud Functions v2 + FCM):** Alertas para tarefas, novas reservas, confirmação/recusa de reservas e novas postagens no Diário do Pet.
-- **Financeiro Unificado & Relatórios (CSV / PDF):** Consolida pacotes + diárias de check-outs com exportação em **CSV (Excel/Sheets)** e **Relatório Executivo em PDF**.
-- **Tema Claro e Escuro:** Alternância instantânea com persistência em `localStorage`.
+- **Mapa de Ocupação (7 dias) & Capacidade:** Visualização diária de boxes ocupados/livres com configuração dinâmica de capacidade e valor da diária.
+- **Aba "Reservas" + Busca Instantânea:** Gestão em tempo real dos agendamentos com **Confirmar**, **Recusar** (com motivo), **Enviar para Check-in** e busca rápida por pet/tutor.
+- **Fluxo completo Check-in → Rotina Automática → Ficha (`clients`) → Check-out & Pix:**
+  - Check-in com alocação de Box/Canil, foto obrigatória dos pertences, sincronização da ficha permanente e **geração automática de tarefas de Alimentação & Medicação no Checklist** via Cloud Function.
+  - Check-out com conferência visual dos pertences, cálculo automático de diárias/valor e **Pix Instantâneo Offline (QR Code + Copia e Cola EMVCo/BCB)** gerado 100% no cliente sem APIs terceiras.
+  - **Histórico de Check-outs** com busca instantânea, baixa de pagamento em 1 clique, **comprovante WhatsApp + Pix** e **Recibo em PDF com QR Code**.
+- **Checklist SLA com Auditoria Completa:** Botões de **Cobrar (🔔)** e **Reprovar / Exigir Refação (⚠️)** com exibição do motivo e disparo automático de Push FCM.
+- **Gestão Real de Contas da Equipa (Backend Admin SDK):** Criação de login/senha no Firebase Auth, redefinição de senha e revogação de acesso diretamente no painel via Cloud Functions boss-only.
+- **Financeiro, Despesas & Fluxo de Caixa (CSV / PDF):** Filtro mensal, 4 KPIs (**Entradas, A Receber, Despesas, Saldo Líquido**), baixa de check-outs, lançamento de despesas operacionais e exportação completa em **CSV** e **PDF**.
+- **UX Polida:** Notificações **Toast** e modais customizados de confirmação/entrada (zero `alert`/`confirm`/`prompt` nativos) + **Tema Claro e Escuro**.
 
 ---
 
@@ -35,24 +36,27 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 
 | Camada | Tecnologias |
 | --- | --- |
-| **Frontend & Build** | Vite, Tailwind CSS v3 (compilado/purged), JavaScript ES Modules, FontAwesome, HTML5 Canvas |
-| **Backend Serverless** | Firebase Auth (Email/Senha & SMS), Cloud Firestore (Enterprise/Native), Cloud Storage, Cloud Functions v2 (Node.js 24), FCM, Firebase Hosting, **Firebase App Check** |
+| **Frontend & Build** | Vite, Tailwind CSS v3 (compilado/purged), JavaScript ES Modules, FontAwesome, HTML5 Canvas, `qrcode` (Pix EMVCo offline) |
+| **Backend Serverless** | Firebase Auth (Email/Senha, SMS & Anônimo transitório), Cloud Firestore (Enterprise/Native), Cloud Storage, **Cloud Functions v2 (Node.js 24 — Triggers + Callables Zero-Trust)**, FCM, Firebase Hosting, **Firebase App Check** |
 | **Inteligência Artificial** | Firebase AI Logic (`firebase/ai` • Gemini Vision multimodal com saída JSON estruturada) |
 | **Testes & Mobile** | `@firebase/rules-unit-testing` (`node:test`), Capacitor (Android) |
 
 ---
 
-## Arquitetura & Segurança
+## Arquitetura & Segurança (Zero-Trust)
 
+- **Cloud Functions Callables (`functions/index.js`):**
+  - `registerPushToken`: registra tokens FCM apenas no perfil do próprio usuário verificado (staff ou tutor SMS).
+  - `createTeamMemberAccount`, `resetTeamMemberPassword`, `deleteTeamMemberAccount`: gestão completa de credenciais no Firebase Auth validando `assertBoss()` no servidor.
+  - `generatePetRoutineTasks`: geração em lote de tarefas diárias no check-in validando `assertStaff()` sem relaxar permissões diretas no Firestore.
 - **Firestore Security Rules ([firestore.rules](./firestore.rules)):**
-  - RBAC estrito (visitante público, tutor SMS, funcionário e chefe/ADM).
-  - Isolamento de PII por tutor em `clients`, `pre_checkins`, `logs_diarios` e `agendamentos`.
-  - Validação completa de campos, tipos, URLs, limites de tamanho e transições de status em `create` e `update`.
-  - Coleções `settings` e `occupancy` sem PII para controle de capacidade/anti-overbooking.
-  - `audit_logs` estritamente append-only.
-- **Testes Automatizados das Regras ([tests/firestore.rules.test.mjs](./tests/firestore.rules.test.mjs)):** Cobertura de isolamento de PII, bloqueio de autoaprovação, permissões do Diário do Pet, reservas, capacidade e tarefas.
-- **Storage Security Rules ([storage.rules](./storage.rules)):** Separação de `/proofs/` (restrito à equipa), `/belongings/`, `/diary/` e `/vaccines/` com validação de imagem até 5 MB.
-- **Firebase App Check & Proteção de Credenciais:** Integração pronta com `ReCaptchaEnterpriseProvider`, chaves locais isoladas em `public/firebase-config.js` (no `.gitignore`) com fallback automático para `/__/firebase/init.json` no Hosting.
+  - RBAC estrito com `isVerifiedTutor()` e `isVerifiedUser()` bloqueando completamente sessões anônimas de ler `settings` (chave Pix), `occupancy`, `clients`, `pre_checkins`, `agendamentos`, `expenses` ou gravar `audit_logs`.
+  - Coleção `expenses` (fluxo de caixa) estritamente restrita ao administrador (`isChefe`).
+  - Isolamento de PII por tutor, validação completa de schema/tamanho/URLs e `audit_logs` append-only.
+- **Storage Security Rules ([storage.rules](./storage.rules)):**
+  - Caminhos isolados por UID (`vaccines/{ownerUid}/...` e `signatures/{ownerUid}/...`) com `allow list: if isStaff()`, impedindo leitura cruzada ou exposição pública de documentos e assinaturas.
+- **Testes Automatizados das Regras ([tests/firestore.rules.test.mjs](./tests/firestore.rules.test.mjs)):** Cobertura de isolamento PII, bloqueio de sessões anônimas, despesas boss-only, reservas, diário e tarefas.
+- **Firebase App Check & Proteção de Credenciais:** Integração com `ReCaptchaEnterpriseProvider` e chaves locais fora do Git (`public/firebase-config.js` no `.gitignore`).
 
 ---
 
@@ -60,29 +64,33 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 
 ```text
 .
-├── index.html                        # Markup semântico limpo (entrypoint Vite)
+├── index.html                        # Markup semântico (entrypoint Vite)
 ├── vite.config.js                    # Configuração de build Vite -> dist/
 ├── tailwind.config.js                # Configuração do Tailwind CSS compilado
 ├── public/
-│   ├── firebase-config.example.js    # Template de configuração Firebase + App Check
+│   ├── firebase-config.example.js    # Template de configuração Firebase + App Check + VAPID
 │   ├── firebase-messaging-sw.js      # Service Worker Push Notifications (FCM)
 │   └── 404.html
 ├── src/
 │   ├── main.js                       # Entrypoint da aplicação
 │   ├── styles/main.css               # Tailwind directives + variáveis de tema
-│   ├── config/firebase.js            # Firebase App, Auth, Firestore, Storage, AI Logic & App Check
+│   ├── config/firebase.js            # Firebase App, Auth, Firestore, Functions, Storage, AI & App Check
 │   ├── state/appState.js             # Estado centralizado da aplicação
 │   ├── services/
-│   │   ├── utils.js                  # Segurança, validação de vacinas, WhatsApp, CSV/PDF, Canvas
+│   │   ├── utils.js                  # Segurança, vacinas, WhatsApp, CSV/PDF, compressão Canvas
+│   │   ├── toast.js                  # Sistema de Toasts e Modais customizados
+│   │   ├── pix.js                    # Gerador local EMVCo/BCB Pix Copia e Cola + QR Code
+│   │   ├── push.js                   # Registro FCM + foreground listener
+│   │   ├── signature.js              # Canvas de Assinatura Digital (mouse/touch)
 │   │   ├── vaccineAI.js              # Leitor de carteirinha com Firebase AI Logic (Gemini Vision)
-│   │   └── capacity.js               # Capacidade de boxes e anti-overbooking
+│   │   └── capacity.js               # Capacidade de boxes, diária, Pix e anti-overbooking
 │   └── modules/
-│       ├── auth.js                   # Login Equipa, Auth SMS Tutor & Pré-Check-in
-│       ├── staffCheckins.js          # KPIs, Check-in->Clients, Check-out & Histórico
+│       ├── auth.js                   # Login Equipa, Auth SMS Tutor, Pré-Check-in & Upload isolado
+│       ├── staffCheckins.js          # KPIs, Check-in->Clients, Rotina Auto, Check-out + Pix
 │       ├── bookings.js               # Agendamentos (Tutor) & Aba Reservas (Equipa)
 │       ├── petDiary.js               # Diário do Pet (Equipa + Linha do Tempo Tutor)
-│       └── operations.js             # Checklist SLA, Financeiro CSV/PDF, Hóspedes, Equipa, Logs
-├── functions/index.js                # Cloud Functions v2 (FCM: Tarefas, Diário, Reservas)
+│       └── operations.js             # Checklist SLA (Cobrar/Reprovar), Fluxo de Caixa, Equipa Auth
+├── functions/index.js                # Cloud Functions v2 (Callables Zero-Trust + Triggers FCM)
 ├── tests/firestore.rules.test.mjs    # Testes automatizados das Firestore Security Rules
 ├── firestore.rules                   # Regras de segurança do Cloud Firestore
 ├── storage.rules                     # Regras de segurança do Cloud Storage
@@ -97,14 +105,14 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
    ```bash
    git clone https://github.com/avado1/canilflow.git
    cd canilflow
-   npm install
+   npm install --legacy-peer-deps
    ```
 
 2. **Configure o Firebase:**
    ```bash
    cp public/firebase-config.example.js public/firebase-config.js
    ```
-   Preencha `public/firebase-config.js` com as credenciais do seu projeto Firebase (e opcionalmente `appCheckSiteKey` do reCAPTCHA Enterprise).
+   Preencha `public/firebase-config.js` com as credenciais do seu projeto Firebase (e opcionalmente `appCheckSiteKey` e `vapidKey` para Push FCM em segundo plano).
 
 3. **Desenvolvimento & Build:**
    ```bash

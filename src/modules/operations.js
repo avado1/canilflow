@@ -1,9 +1,12 @@
-import { collection, doc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, serverTimestamp } from 'firebase/firestore';
-import { db, DATA_PATH, appCheckStatus } from '../config/firebase.js';
+import { collection, doc, getDocs, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, serverTimestamp } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions, DATA_PATH, appCheckStatus } from '../config/firebase.js';
 import { AppState, ALL_TABS, BOSS_ONLY_TABS } from '../state/appState.js';
 import {
   formatBRL,
+  formatDateBR,
   formatDateTimeBR,
+  getTodayISO,
   normalizePhoneE164,
   SecurityService,
   SLAService,
@@ -11,6 +14,7 @@ import {
   exportFinancialCSV,
   openFinancialReportPDF
 } from '../services/utils.js';
+import { showToast, showConfirmModal, showPromptModal } from '../services/toast.js';
 
 let tasksUnsubscriber = null;
 
@@ -52,6 +56,19 @@ export function ensureAuditListenerIfBoss() {
   );
 }
 
+export function ensureExpensesListenerIfBoss() {
+  if (!AppState.isBoss() || AppState.expensesListenerActive) return;
+  AppState.expensesListenerActive = true;
+  AppState.unsubscribers.push(
+    onSnapshot(collection(db, ...DATA_PATH, 'expenses'), snap => {
+      AppState.expenses = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      renderFinanceTab();
+    }, err => console.error('[Firestore] Erro despesas:', err.code, err.message))
+  );
+}
+
 export function syncHeaderRole() {
   if (!AppState.currentUser) return;
   const userEl = document.getElementById('headerUserName');
@@ -71,12 +88,15 @@ export function applyRoleUI() {
   if (isBoss) {
     if (!AppState.bossUIMounted) {
       AppState.bossUIMounted = true;
+      ensureAuditListenerIfBoss();
+      ensureExpensesListenerIfBoss();
+      const expDate = document.getElementById('expDateInput');
+      if (expDate && !expDate.value) expDate.value = getTodayISO();
       renderFinanceTab();
       renderOperationsTab('daycare');
       renderOperationsTab('checkout');
       renderOperationsTab('baths');
       renderTeam();
-      ensureAuditListenerIfBoss();
     }
   } else {
     AppState.bossUIMounted = false;
@@ -134,7 +154,8 @@ function renderTaskCardHTML(task) {
   const isBoss = AppState.isBoss();
   const sla = SLAService.evaluateTask(task);
   const isMine = task.assignedTo === AppState.currentUser?.username;
-  const pet = AppState.clients.find(c => c.id === task.petId || c.petName === task.petName);
+  const pet = AppState.clients.find(c => c.id === task.petId || (task.petName && c.petName === task.petName));
+  const nudges = Number(task.nudgeCount || 0);
 
   let bdg = 'bg-slate-800 text-slate-300 border-slate-700';
   let border = isMine && task.status !== 'concluida' ? 'border-indigo-500/50' : 'border-slate-800';
@@ -153,7 +174,10 @@ function renderTaskCardHTML(task) {
     <article class="bg-slate-900 border ${border} rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-sm">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2.5">
-          <span class="px-2.5 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-bold uppercase text-indigo-400">${SecurityService.escapeHTML(task.category || 'Rotina')}</span>
+          <div class="flex items-center gap-1.5">
+            <span class="px-2.5 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-bold uppercase text-indigo-400">${SecurityService.escapeHTML(task.category || 'Rotina')}</span>
+            ${nudges > 0 && task.status !== 'concluida' ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-400" title="Cobranças enviadas"><i class="fa-solid fa-bell mr-1"></i>${nudges}x</span>` : ''}
+          </div>
           <span class="px-2.5 py-0.5 rounded-md border text-[10px] font-mono font-bold ${bdg}">${sla.label}</span>
         </div>
         <h4 class="font-bold text-sm text-slate-50 mb-2">${SecurityService.escapeHTML(task.title)}</h4>
@@ -163,6 +187,10 @@ function renderTaskCardHTML(task) {
           <span class="font-mono"><i class="fa-regular fa-clock text-slate-500 mr-1"></i>${SecurityService.escapeHTML(task.scheduledTime)}</span>
           ${pet ? `<button type="button" onclick="openPetSafetyModal('${pet.id}')" class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-400 font-bold hover:bg-sky-500/25 cursor-pointer"><i class="fa-solid fa-dog mr-1"></i>${SecurityService.escapeHTML(pet.petName)}</button>` : ''}
         </div>
+        ${task.status === 'reprovada' && task.rejectReason ? `
+          <div class="mt-2.5 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
+            <i class="fa-solid fa-triangle-exclamation text-rose-400 mr-1"></i><strong>Motivo da Refação:</strong> ${SecurityService.escapeHTML(task.rejectReason)}
+          </div>` : ''}
         ${task.proofPhotoUrl ? `
           <div class="mt-3 relative">
             <img src="${SecurityService.escapeHTML(task.proofPhotoUrl)}" class="w-full h-40 object-cover rounded-xl border border-slate-700 cursor-pointer" onclick="openPhotoLightbox('${SecurityService.escapeHTML(task.proofPhotoUrl)}')"/>
@@ -171,10 +199,30 @@ function renderTaskCardHTML(task) {
       <div class="pt-3 border-t border-slate-800 flex flex-wrap gap-2 items-center">
         ${task.status !== 'concluida'
           ? `<button type="button" onclick="openCompleteTaskModal('${task.id}')" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"><i class="fa-solid fa-camera mr-1"></i>Concluir c/ Foto</button>`
-          : `<span class="flex-1 text-[11px] font-semibold text-emerald-500"><i class="fa-solid fa-shield-check mr-1"></i>Concluída por ${SecurityService.escapeHTML(AppState.getDisplayName(task.completedBy))}</span>`}
-        ${isBoss ? `<button type="button" onclick="deleteTaskItem('${task.id}')" class="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 text-xs cursor-pointer"><i class="fa-solid fa-trash"></i></button>` : ''}
+          : `<span class="flex-1 text-[11px] font-semibold text-emerald-500"><i class="fa-solid fa-shield-check mr-1"></i>Por ${SecurityService.escapeHTML(AppState.getDisplayName(task.completedBy))}</span>`}
+        ${isBoss && task.status !== 'concluida'
+          ? `<button type="button" onclick="nudgeEmployee('${task.id}')" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 font-bold text-xs cursor-pointer" title="Cobrar responsável (dispara alerta Push)"><i class="fa-solid fa-bell"></i></button>`
+          : ''}
+        ${isBoss && task.status === 'concluida'
+          ? `<button type="button" onclick="openRejectModal('${task.id}')" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 font-bold text-xs cursor-pointer" title="Reprovar foto / Exigir refação"><i class="fa-solid fa-rotate-left"></i></button>`
+          : ''}
+        ${isBoss ? `<button type="button" onclick="deleteTaskItem('${task.id}')" class="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 text-xs cursor-pointer" title="Excluir tarefa"><i class="fa-solid fa-trash"></i></button>` : ''}
       </div>
     </article>`;
+}
+
+export async function nudgeEmployee(taskId) {
+  if (!AppState.isBoss()) return;
+  const task = AppState.tasks.find(t => t.id === taskId);
+  if (!task || task.status === 'concluida') return;
+  try {
+    const nextCount = Math.min(1000, Number(task.nudgeCount || 0) + 1);
+    await updateDoc(doc(db, ...DATA_PATH, 'tasks', taskId), { nudgeCount: nextCount });
+    SecurityService.logAudit('COBRANÇA SLA', `Cobrança #${nextCount} enviada para ${task.assignedTo} (${task.title}).`);
+    showToast(`Cobrança enviada para ${AppState.getDisplayName(task.assignedTo)}!`, 'warning');
+  } catch (err) {
+    showToast('Erro ao cobrar tarefa: ' + err.message, 'error');
+  }
 }
 
 export function renderOperationsTab(type) {
@@ -218,12 +266,24 @@ export function renderTasks() {
 }
 
 // =============================================================================
-// ITEM 10: FINANCEIRO UNIFICADO (PACOTES + CHECK-OUTS) + EXPORTAÇÃO CSV / PDF
+// FINANCEIRO UNIFICADO + FLUXO DE CAIXA (ENTRADAS, DESPESAS, SALDO LÍQUIDO)
 // =============================================================================
-function buildUnifiedFinancialRows() {
+function extractIsoYearMonth(val) {
+  if (!val) return '';
+  if (typeof val?.toDate === 'function') return val.toDate().toISOString().slice(0, 7);
+  const str = String(val);
+  const isoMatch = str.match(/(\d{4})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}`;
+  const brMatch = str.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (brMatch) return `${brMatch[3]}-${brMatch[2]}`;
+  return '';
+}
+
+function buildUnifiedFinancialRows(monthFilter = '') {
   const packageRows = AppState.clients
     .filter(c => c.packageId || c.packageName)
     .map(c => ({
+      id: c.id,
       source: 'Pacote',
       petName: c.petName || '-',
       tutorName: c.tutorName || c.respName || '-',
@@ -231,12 +291,14 @@ function buildUnifiedFinancialRows() {
       nights: '-',
       amount: Number(c.packagePrice || 0),
       status: c.packagePaymentStatus || 'Pendente',
-      dateStr: formatDateTimeBR(c.createdAt)
+      dateStr: formatDateTimeBR(c.createdAt),
+      ym: extractIsoYearMonth(c.createdAt)
     }));
 
   const checkoutRows = (AppState.completedPreCheckins || [])
     .filter(d => Number(d.stayTotal || 0) > 0)
     .map(d => ({
+      id: d.id,
       source: 'Check-out',
       petName: d.petName || '-',
       tutorName: d.tutorName || '-',
@@ -244,21 +306,90 @@ function buildUnifiedFinancialRows() {
       nights: d.stayNights || 1,
       amount: Number(d.stayTotal || 0),
       status: d.paymentStatus || 'Pendente',
-      dateStr: d.checkoutCompletedAtStr || formatDateTimeBR(d.checkoutCompletedAtISO)
+      dateStr: d.checkoutCompletedAtStr || formatDateTimeBR(d.checkoutCompletedAtISO),
+      ym: extractIsoYearMonth(d.checkoutCompletedAtISO || d.checkinDate)
     }));
 
-  return [...checkoutRows, ...packageRows];
+  const all = [...checkoutRows, ...packageRows];
+  if (!monthFilter) return all;
+  return all.filter(r => r.ym === monthFilter);
+}
+
+function getFilteredExpenses(monthFilter = '') {
+  const list = AppState.expenses || [];
+  if (!monthFilter) return list;
+  return list.filter(e => extractIsoYearMonth(e.date) === monthFilter);
+}
+
+export function setFinanceMonthFilter(val) {
+  AppState.finMonthFilter = String(val || '').trim();
+  renderFinanceTab();
 }
 
 export function renderFinanceTab() {
   if (!AppState.isBoss()) return;
-  const rows = buildUnifiedFinancialRows();
+  const monthFilter = AppState.finMonthFilter || '';
+  const rows = buildUnifiedFinancialRows(monthFilter);
+  const expenses = getFilteredExpenses(monthFilter);
+
   const paidTotal = rows.filter(r => r.status === 'Pago').reduce((a, b) => a + b.amount, 0);
   const pendingTotal = rows.filter(r => r.status !== 'Pago').reduce((a, b) => a + b.amount, 0);
+  const expensesTotal = expenses.reduce((a, b) => a + Number(b.amount || 0), 0);
+  const netBalance = paidTotal - expensesTotal;
 
   const ePT = document.getElementById('finPaidTotal'); if (ePT) ePT.textContent = formatBRL(paidTotal);
   const ePD = document.getElementById('finPendingTotal'); if (ePD) ePD.textContent = formatBRL(pendingTotal);
+  const eEX = document.getElementById('finExpensesTotal'); if (eEX) eEX.textContent = formatBRL(expensesTotal);
+  const eNB = document.getElementById('finNetBalance');
+  if (eNB) {
+    eNB.textContent = formatBRL(netBalance);
+    eNB.className = `text-2xl font-bold ${netBalance >= 0 ? 'text-emerald-400' : 'text-rose-500'}`;
+  }
   const eAC = document.getElementById('finActivePackagesCount'); if (eAC) eAC.textContent = AppState.packages.length;
+
+  // Lista de Check-outs a receber / pagos com 1 clique
+  const chkFin = document.getElementById('checkoutFinancialListContainer');
+  if (chkFin) {
+    const chkRows = rows.filter(r => r.source === 'Check-out');
+    chkFin.innerHTML = chkRows.length ? chkRows.map(r => {
+      const isPaid = r.status === 'Pago';
+      return `
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="font-bold text-xs text-slate-100 truncate">🐶 ${SecurityService.escapeHTML(r.petName)} <span class="text-slate-400 font-normal">(${SecurityService.escapeHTML(r.tutorName)})</span></div>
+            <div class="text-[11px] text-slate-400">${r.nights}d • ${SecurityService.escapeHTML(r.dateStr)}</div>
+          </div>
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <span class="text-xs font-extrabold ${isPaid ? 'text-emerald-400' : 'text-amber-400'}">${formatBRL(r.amount)}</span>
+            <button type="button" onclick="toggleCheckoutPaymentStatus('${r.id}', '${isPaid ? 'Pendente' : 'Pago'}')" class="px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${isPaid ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-emerald-600 text-white hover:bg-emerald-500'}">
+              ${isPaid ? 'Pago ✓' : 'Confirmar Pgto'}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('') : `<div class="col-span-full text-xs text-slate-400 text-center py-4">Nenhum fechamento de check-out neste período.</div>`;
+  }
+
+  // Lista de Despesas
+  const expContainer = document.getElementById('expensesListContainer');
+  if (expContainer) {
+    expContainer.innerHTML = expenses.length ? expenses.map(e => `
+      <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold text-rose-400">${SecurityService.escapeHTML(e.category)}</span>
+            <span class="text-[11px] font-mono text-slate-400">${SecurityService.escapeHTML(formatDateBR(e.date))}</span>
+          </div>
+          <div class="font-bold text-xs text-slate-100 mt-1 truncate">${SecurityService.escapeHTML(e.description)}</div>
+          ${e.notes ? `<div class="text-[11px] text-slate-400 truncate">${SecurityService.escapeHTML(e.notes)}</div>` : ''}
+        </div>
+        <div class="flex items-center gap-2.5 flex-shrink-0">
+          <span class="text-xs font-extrabold text-rose-400">- ${formatBRL(e.amount)}</span>
+          <button type="button" onclick="deleteExpense('${e.id}')" class="text-slate-500 hover:text-rose-400 transition cursor-pointer" title="Excluir despesa"><i class="fa-solid fa-trash text-xs"></i></button>
+        </div>
+      </div>
+    `).join('') : `<div class="col-span-full text-xs text-slate-400 text-center py-4">Nenhuma despesa lançada neste período.</div>`;
+  }
 
   const cat = document.getElementById('packagesCatalogContainer');
   if (cat) {
@@ -292,57 +423,247 @@ export function renderFinanceTab() {
   }
 }
 
-export function handleExportFinancialCSV() {
+export async function submitExpense(event) {
+  event.preventDefault();
   if (!AppState.isBoss()) return;
-  const rows = buildUnifiedFinancialRows();
-  if (rows.length === 0) {
-    alert('Não há lançamentos financeiros para exportar.');
+  const description = (document.getElementById('expDescInput')?.value || '').trim();
+  const category = document.getElementById('expCategoryInput')?.value || 'Outros';
+  const amount = Number(document.getElementById('expAmountInput')?.value || 0);
+  const date = document.getElementById('expDateInput')?.value || getTodayISO();
+  const notes = (document.getElementById('expNotesInput')?.value || '').trim();
+
+  if (!description || amount <= 0) {
+    showToast('Preencha a descrição e um valor maior que zero.', 'warning');
     return;
   }
-  exportFinancialCSV(rows, `canilflow-financeiro-${new Date().toISOString().slice(0, 10)}.csv`);
+
+  try {
+    await addDoc(collection(db, ...DATA_PATH, 'expenses'), {
+      description,
+      category,
+      amount,
+      date,
+      notes,
+      createdBy: AppState.currentUser?.username || 'adm0000',
+      createdAt: serverTimestamp()
+    });
+    SecurityService.logAudit('DESPESA', `${category}: ${description} (${formatBRL(amount)})`);
+    showToast('Despesa lançada no fluxo de caixa!', 'success');
+    event.target.reset();
+    const expDate = document.getElementById('expDateInput');
+    if (expDate) expDate.value = getTodayISO();
+  } catch (err) {
+    showToast('Erro ao lançar despesa: ' + err.message, 'error');
+  }
+}
+
+export async function deleteExpense(id) {
+  if (!AppState.isBoss()) return;
+  const ok = await showConfirmModal({
+    title: 'Excluir Despesa',
+    message: 'Remover esta despesa permanentemente do fluxo de caixa?',
+    confirmLabel: 'Excluir'
+  });
+  if (!ok) return;
+  try {
+    await deleteDoc(doc(db, ...DATA_PATH, 'expenses', id));
+    showToast('Despesa removida.', 'info');
+  } catch (err) {
+    showToast('Erro ao excluir despesa: ' + err.message, 'error');
+  }
+}
+
+export function handleExportFinancialCSV() {
+  if (!AppState.isBoss()) return;
+  const monthFilter = AppState.finMonthFilter || '';
+  const rows = buildUnifiedFinancialRows(monthFilter);
+  const expenses = getFilteredExpenses(monthFilter);
+  if (rows.length === 0 && expenses.length === 0) {
+    showToast('Não há lançamentos financeiros neste período para exportar.', 'warning');
+    return;
+  }
+  const suffix = monthFilter || new Date().toISOString().slice(0, 10);
+  exportFinancialCSV(rows, expenses, `canilflow-fluxo-caixa-${suffix}.csv`);
+  showToast('CSV financeiro exportado!', 'success');
 }
 
 export function handleExportFinancialPDF() {
   if (!AppState.isBoss()) return;
-  const rows = buildUnifiedFinancialRows();
+  const monthFilter = AppState.finMonthFilter || '';
+  const rows = buildUnifiedFinancialRows(monthFilter);
+  const expenses = getFilteredExpenses(monthFilter);
   const paidTotal = rows.filter(r => r.status === 'Pago').reduce((a, b) => a + b.amount, 0);
   const pendingTotal = rows.filter(r => r.status !== 'Pago').reduce((a, b) => a + b.amount, 0);
-  openFinancialReportPDF(rows, { paidTotal, pendingTotal });
+  const expensesTotal = expenses.reduce((a, b) => a + Number(b.amount || 0), 0);
+  const netBalance = paidTotal - expensesTotal;
+  const opened = openFinancialReportPDF(rows, expenses, {
+    paidTotal,
+    pendingTotal,
+    expensesTotal,
+    netBalance,
+    periodLabel: monthFilter || 'Todos os meses'
+  });
+  if (!opened) showToast('Permita pop-ups para abrir o relatório PDF.', 'warning');
 }
 
+// =============================================================================
+// GESTÃO REAL DE CONTAS DA EQUIPE (AUTH + FIRESTORE VIA CLOUD FUNCTIONS)
+// =============================================================================
 export function renderTeam() {
   if (!AppState.isBoss()) return;
   const m = [{ username: 'adm0000', name: 'Administração Principal', role: 'chefe' }, ...AppState.teamUsers.filter(u => u.username !== 'adm0000')];
   const c = document.getElementById('teamListContainer');
   if (c) {
     c.innerHTML = m.map(u => `
-      <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex justify-between items-center">
+      <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex justify-between items-center gap-3">
         <div>
           <div class="font-bold text-sm text-slate-50">${SecurityService.escapeHTML(u.name || u.username)}</div>
-          <div class="text-xs font-mono text-indigo-400">${SecurityService.escapeHTML(u.username)}</div>
+          <div class="flex items-center gap-2 mt-0.5">
+            <span class="text-xs font-mono text-indigo-400">${SecurityService.escapeHTML(u.username)}</span>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${u.role === 'chefe' ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'}">${SecurityService.escapeHTML(u.role || 'funcionario')}</span>
+          </div>
         </div>
-        ${u.username !== 'adm0000' ? `<button type="button" onclick="deleteTeamMember('${u.id}')" class="text-rose-500 cursor-pointer"><i class="fa-solid fa-trash"></i></button>` : ''}
+        <div class="flex items-center gap-2">
+          ${u.username !== 'adm0000' ? `
+            <button type="button" onclick="resetTeamMemberPasswordUI('${SecurityService.escapeHTML(u.username)}')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 flex items-center justify-center cursor-pointer" title="Redefinir senha no Firebase Auth">
+              <i class="fa-solid fa-key text-xs"></i>
+            </button>
+            <button type="button" onclick="deleteTeamMember('${SecurityService.escapeHTML(u.username)}')" class="w-8 h-8 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 flex items-center justify-center cursor-pointer" title="Excluir conta e acesso">
+              <i class="fa-solid fa-trash text-xs"></i>
+            </button>
+          ` : ''}
+        </div>
       </div>
     `).join('');
   }
 }
 
+export async function submitTeamMember(event) {
+  event.preventDefault();
+  if (!AppState.isBoss()) return;
+
+  const username = document.getElementById('teamUsernameInput').value.trim().toLowerCase().replace(/@.*/, '');
+  const name = document.getElementById('teamNameInput').value.trim();
+  const role = document.getElementById('teamRoleInput').value;
+  const password = (document.getElementById('teamPasswordInput')?.value || '').trim();
+  const btn = event.target.querySelector('button[type="submit"]');
+  const originalText = btn ? btn.innerHTML : '+ Criar Conta';
+
+  if (password.length < 6) {
+    showToast('A senha inicial deve ter pelo menos 6 caracteres.', 'warning');
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Criando...'; }
+
+  try {
+    const createFn = httpsCallable(functions, 'createTeamMemberAccount');
+    const res = await createFn({ username, name, role, password });
+    const actionLabel = res?.data?.authAction === 'updated' ? 'atualizada' : 'criada';
+    showToast(`Conta de login ${username} ${actionLabel} com sucesso!`, 'success');
+    event.target.reset();
+    await refreshTeamNow();
+  } catch (err) {
+    showToast('Erro ao criar conta da equipe: ' + (err?.message || err), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
+  }
+}
+
+export async function resetTeamMemberPasswordUI(username) {
+  if (!AppState.isBoss()) return;
+  const newPassword = await showPromptModal({
+    title: `Redefinir Senha • ${username}`,
+    message: 'Digite a nova senha de acesso (mínimo 6 caracteres):',
+    placeholder: 'Nova senha (6+ dígitos)',
+    inputType: 'password',
+    minLength: 6,
+    confirmLabel: 'Atualizar Senha'
+  });
+  if (!newPassword) return;
+  if (newPassword.length < 6) {
+    showToast('A senha precisa ter no mínimo 6 caracteres.', 'warning');
+    return;
+  }
+
+  try {
+    const resetFn = httpsCallable(functions, 'resetTeamMemberPassword');
+    await resetFn({ username, newPassword });
+    showToast(`Senha de ${username} redefinida com sucesso!`, 'success');
+  } catch (err) {
+    showToast('Erro ao redefinir senha: ' + (err?.message || err), 'error');
+  }
+}
+
+export async function deleteTeamMember(username) {
+  if (!AppState.isBoss()) return;
+  const ok = await showConfirmModal({
+    title: 'Remover Membro da Equipe',
+    message: `Excluir permanentemente a conta de login e o acesso de "${username}"?`,
+    confirmLabel: 'Remover Acesso'
+  });
+  if (!ok) return;
+
+  try {
+    const delFn = httpsCallable(functions, 'deleteTeamMemberAccount');
+    await delFn({ username });
+    showToast(`Acesso de ${username} removido permanentemente.`, 'info');
+    await refreshTeamNow();
+  } catch (err) {
+    showToast('Erro ao remover membro: ' + (err?.message || err), 'error');
+  }
+}
+
+// =============================================================================
+// HÓSPEDES + BUSCA INSTANTÂNEA
+// =============================================================================
+export function setSearchGuests(value) {
+  AppState.searchGuests = String(value || '').trim().toLowerCase();
+  renderGuests();
+}
+
 export function renderGuests() {
   const c = document.getElementById('guestsGridContainer');
   if (!c) return;
-  c.innerHTML = AppState.clients.length ? AppState.clients.map(g => `
+
+  let list = AppState.clients || [];
+  if (AppState.searchGuests) {
+    const q = AppState.searchGuests;
+    list = list.filter(g =>
+      (g.petName || '').toLowerCase().includes(q) ||
+      (g.petBreed || '').toLowerCase().includes(q) ||
+      (g.tutorName || '').toLowerCase().includes(q) ||
+      (g.respName || '').toLowerCase().includes(q) ||
+      (g.tutorPhone || '').toLowerCase().includes(q) ||
+      (g.canil || '').toLowerCase().includes(q)
+    );
+  }
+
+  c.innerHTML = list.length ? list.map(g => `
     <article class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
       <div class="flex items-start justify-between gap-2">
-        <h4 class="font-extrabold text-slate-50">${SecurityService.escapeHTML(g.petName || g.respName || 'Hóspede')}</h4>
-        ${AppState.isBoss() ? `<button type="button" onclick="openGuestModal('${g.id}')" class="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer"><i class="fa-solid fa-pen"></i></button>` : ''}
+        <div>
+          <h4 class="font-extrabold text-slate-50">${SecurityService.escapeHTML(g.petName || g.respName || 'Hóspede')}</h4>
+          ${g.petBreed ? `<div class="text-[11px] text-slate-400">${SecurityService.escapeHTML(g.petBreed)}</div>` : ''}
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="openPetSafetyModal('${g.id}')" class="text-xs text-sky-400 hover:text-sky-300 cursor-pointer" title="Ficha de Manejo Seguro"><i class="fa-solid fa-shield-dog"></i></button>
+          ${AppState.isBoss() ? `<button type="button" onclick="openGuestModal('${g.id}')" class="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer" title="Editar"><i class="fa-solid fa-pen"></i></button>` : ''}
+        </div>
       </div>
       <div class="text-xs text-slate-400">Resp: ${SecurityService.escapeHTML(g.tutorName || g.respName || '-')} • ${SecurityService.escapeHTML(g.canil || 'Aguardando')}</div>
+      ${g.emergencyContact || g.vetContact ? `
+        <div class="text-[11px] text-slate-400 space-y-0.5">
+          ${g.emergencyContact ? `<div><i class="fa-solid fa-phone-volume text-amber-400 mr-1"></i>${SecurityService.escapeHTML(g.emergencyContact)}</div>` : ''}
+          ${g.vetContact ? `<div><i class="fa-solid fa-stethoscope text-sky-400 mr-1"></i>${SecurityService.escapeHTML(g.vetContact)}</div>` : ''}
+        </div>
+      ` : ''}
       <div class="flex flex-wrap gap-2">
         ${g.vaccineCoverPhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccineCoverPhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-id-card mr-1"></i>Capa</button>` : ''}
         ${g.vaccinePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccinePhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-syringe mr-1"></i>Vacina</button>` : ''}
       </div>
     </article>
-  `).join('') : `<div class="col-span-full p-8 text-center text-slate-400 text-xs">Nenhum hóspede cadastrado na ficha interna.</div>`;
+  `).join('') : `<div class="col-span-full p-8 text-center text-slate-400 text-xs">Nenhum hóspede encontrado.</div>`;
 }
 
 export function renderAuditLogs() {
@@ -383,26 +704,35 @@ export function openSecurityModal() {
   document.getElementById('modalSecurityInfo')?.classList.remove('hidden');
 }
 
-// CRUD de tarefas, pacotes, hóspedes e equipe
 export function openCompleteTaskModal(taskId) {
   const task = AppState.tasks.find(t => t.id === taskId);
   if (!task) return;
   document.getElementById('completeTaskId').value = task.id;
+  const titleEl = document.getElementById('completeTaskTitle');
+  if (titleEl) titleEl.textContent = `Concluir: ${task.title}`;
   document.getElementById('modalCompleteTask')?.classList.remove('hidden');
 }
 
 export async function handleProofPhotoPreview(e) {
   if (!e.target.files[0]) return;
-  const { dataUrl } = await ImageService.compressAndStamp(e.target.files[0], `CanilFlow • ${AppState.currentUser?.username}`);
-  const img = document.getElementById('proofPreviewImg');
-  if (img) { img.src = dataUrl; img.classList.remove('hidden'); }
+  try {
+    const { dataUrl } = await ImageService.compressAndStamp(e.target.files[0], `CanilFlow • ${AppState.currentUser?.username}`);
+    const img = document.getElementById('proofPreviewImg');
+    if (img) { img.src = dataUrl; img.classList.remove('hidden'); }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 export async function submitTaskCompletion(event) {
   event.preventDefault();
   const taskId = document.getElementById('completeTaskId').value;
   const file = document.getElementById('proofCameraInput').files[0];
-  if (!file) return;
+  const notes = (document.getElementById('completeTaskNotes')?.value || '').trim();
+  if (!file) {
+    showToast('Anexe a foto do comprovante para concluir a tarefa.', 'warning');
+    return;
+  }
   const btn = document.getElementById('btnSubmitProof');
   if (btn) btn.disabled = true;
   try {
@@ -411,34 +741,64 @@ export async function submitTaskCompletion(event) {
       status: 'concluida',
       proofPhotoUrl: photoUrl,
       completedBy: AppState.currentUser.username,
-      completedAtStr: new Date().toLocaleTimeString('pt-BR')
+      completedAtStr: new Date().toLocaleTimeString('pt-BR'),
+      notes
     });
+    showToast('Tarefa concluída com foto auditada!', 'success');
     document.getElementById('modalCompleteTask')?.classList.add('hidden');
+    event.target.reset();
+    const prevImg = document.getElementById('proofPreviewImg');
+    if (prevImg) { prevImg.src = ''; prevImg.classList.add('hidden'); }
   } catch (err) {
-    alert(err.message);
+    showToast('Erro ao concluir tarefa: ' + err.message, 'error');
   }
   if (btn) btn.disabled = false;
 }
 
 export async function deleteTaskItem(taskId) {
-  if (confirm('Excluir esta tarefa permanentemente?')) {
+  const ok = await showConfirmModal({
+    title: 'Excluir Tarefa',
+    message: 'Deseja excluir esta tarefa permanentemente?',
+    confirmLabel: 'Excluir'
+  });
+  if (!ok) return;
+  try {
     await deleteDoc(doc(db, ...DATA_PATH, 'tasks', taskId));
+    showToast('Tarefa excluída.', 'info');
+  } catch (err) {
+    showToast('Erro ao excluir: ' + err.message, 'error');
   }
 }
 
 export async function submitCustomPackage(event) {
   event.preventDefault();
-  await addDoc(collection(db, ...DATA_PATH, 'packages'), {
-    name: document.getElementById('pkgNameInput').value.trim(),
-    type: document.getElementById('pkgTypeInput').value,
-    price: Number(document.getElementById('pkgPriceInput').value),
-    days: Number(document.getElementById('pkgDaysInput').value)
-  });
-  event.target.reset();
+  try {
+    await addDoc(collection(db, ...DATA_PATH, 'packages'), {
+      name: document.getElementById('pkgNameInput').value.trim(),
+      type: document.getElementById('pkgTypeInput').value,
+      price: Number(document.getElementById('pkgPriceInput').value),
+      days: Number(document.getElementById('pkgDaysInput').value)
+    });
+    showToast('Pacote criado com sucesso!', 'success');
+    event.target.reset();
+  } catch (err) {
+    showToast('Erro ao criar pacote: ' + err.message, 'error');
+  }
 }
 
 export async function deleteCustomPackage(id) {
-  if (confirm('Excluir pacote?')) await deleteDoc(doc(db, ...DATA_PATH, 'packages', id));
+  const ok = await showConfirmModal({
+    title: 'Excluir Pacote',
+    message: 'Remover este pacote do catálogo?',
+    confirmLabel: 'Excluir'
+  });
+  if (!ok) return;
+  try {
+    await deleteDoc(doc(db, ...DATA_PATH, 'packages', id));
+    showToast('Pacote removido.', 'info');
+  } catch (err) {
+    showToast('Erro ao excluir pacote: ' + err.message, 'error');
+  }
 }
 
 export function onAssignPackageChange() {
@@ -453,21 +813,36 @@ export async function assignPackageToGuest(event) {
   const price = Number(document.getElementById('assignPkgCustomPrice').value);
   const pkg = AppState.packages.find(x => x.id === pid);
   if (gid && pkg) {
-    await updateDoc(doc(db, ...DATA_PATH, 'clients', gid), {
-      packageId: pkg.id,
-      packageName: pkg.name,
-      packagePrice: price,
-      packagePaymentStatus: document.getElementById('assignPkgPaymentStatus').value
-    });
+    try {
+      await updateDoc(doc(db, ...DATA_PATH, 'clients', gid), {
+        packageId: pkg.id,
+        packageName: pkg.name,
+        packagePrice: price,
+        packagePaymentStatus: document.getElementById('assignPkgPaymentStatus').value
+      });
+      showToast('Pacote vinculado ao hóspede!', 'success');
+    } catch (err) {
+      showToast('Erro ao vincular pacote: ' + err.message, 'error');
+    }
   }
 }
 
 export async function toggleGuestPaymentStatus(id, status) {
-  await updateDoc(doc(db, ...DATA_PATH, 'clients', id), { packagePaymentStatus: status });
+  try {
+    await updateDoc(doc(db, ...DATA_PATH, 'clients', id), { packagePaymentStatus: status });
+    showToast(`Pacote marcado como ${status}!`, 'success');
+  } catch (err) {
+    showToast('Erro ao atualizar status: ' + err.message, 'error');
+  }
 }
 
 export async function removeGuestPackage(id) {
-  await updateDoc(doc(db, ...DATA_PATH, 'clients', id), { packageId: '', packageName: '', packagePrice: 0 });
+  try {
+    await updateDoc(doc(db, ...DATA_PATH, 'clients', id), { packageId: '', packageName: '', packagePrice: 0 });
+    showToast('Vínculo de pacote removido.', 'info');
+  } catch (err) {
+    showToast('Erro ao remover pacote: ' + err.message, 'error');
+  }
 }
 
 export async function handleGenericPhotoPreview(inputElem, imgId) {
@@ -479,7 +854,7 @@ export async function handleGenericPhotoPreview(inputElem, imgId) {
     imgEl.src = dataUrl;
     imgEl.classList.remove('hidden');
   } catch (err) {
-    alert(err.message);
+    showToast(err.message, 'error');
   }
 }
 
@@ -588,9 +963,10 @@ export async function submitGuestForm(event) {
         createdAt: serverTimestamp()
       });
     }
+    showToast(`Ficha de ${petName} salva com sucesso!`, 'success');
     document.getElementById('modalGuestForm')?.classList.add('hidden');
   } catch (err) {
-    alert('Erro ao salvar hóspede: ' + err.message);
+    showToast('Erro ao salvar hóspede: ' + err.message, 'error');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Salvar Ficha do Hóspede'; }
   }
@@ -611,27 +987,13 @@ export async function submitCategoryTask(event, category) {
       title, category, assignedTo, scheduledTime, status: 'pendente',
       createdBy: AppState.currentUser.username, createdAt: serverTimestamp()
     });
+    showToast(`Tarefa de ${category} agendada!`, 'success');
     event.target.reset();
   } catch (err) {
-    alert('Erro ao agendar: ' + err.message);
+    showToast('Erro ao agendar: ' + err.message, 'error');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '+ Agendar'; }
   }
-}
-
-export async function submitTeamMember(event) {
-  event.preventDefault();
-  const uname = document.getElementById('teamUsernameInput').value.trim().toLowerCase().replace(/@.*/, '');
-  await setDoc(doc(db, ...DATA_PATH, 'team_users', uname), {
-    username: uname,
-    name: document.getElementById('teamNameInput').value.trim(),
-    role: document.getElementById('teamRoleInput').value
-  });
-  event.target.reset();
-}
-
-export async function deleteTeamMember(id) {
-  if (confirm('Remover membro?')) await deleteDoc(doc(db, ...DATA_PATH, 'team_users', id));
 }
 
 export function openPetSafetyModal(petId) {
@@ -639,9 +1001,13 @@ export function openPetSafetyModal(petId) {
   if (!pet) return;
   document.getElementById('safetyPetTitle').textContent = `Manejo Seguro • ${pet.petName}`;
   document.getElementById('safetyPetContent').innerHTML = `
-    <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><strong>Canil:</strong> ${SecurityService.escapeHTML(pet.canil || '')}</div>
-    <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300"><strong>Sociabilidade:</strong> ${SecurityService.escapeHTML(pet.sociability || '')}</div>
-    <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300"><strong>Dieta / Medicações:</strong> ${SecurityService.escapeHTML(pet.careNotes || 'Nenhuma restrição')}</div>
+    <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><strong>Canil:</strong> ${SecurityService.escapeHTML(pet.canil || '-')}</div>
+    <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300"><strong>Sociabilidade:</strong> ${SecurityService.escapeHTML(pet.sociability || '-')}</div>
+    ${pet.feedingTimes || pet.feedingPortion ? `<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"><strong>Alimentação:</strong> ${SecurityService.escapeHTML(pet.feedingTimes || '-')} ${pet.feedingPortion ? `(${SecurityService.escapeHTML(pet.feedingPortion)})` : ''}</div>` : ''}
+    ${pet.medicationNotes || pet.medicationSchedule ? `<div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300"><strong>Medicação:</strong> ${SecurityService.escapeHTML(pet.medicationNotes || '-')} ${pet.medicationSchedule ? `• ${SecurityService.escapeHTML(pet.medicationSchedule)}` : ''}</div>` : ''}
+    ${pet.emergencyContact ? `<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300"><strong>Contato de Emergência:</strong> ${SecurityService.escapeHTML(pet.emergencyContact)}</div>` : ''}
+    ${pet.vetContact ? `<div class="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-300"><strong>Veterinário:</strong> ${SecurityService.escapeHTML(pet.vetContact)}</div>` : ''}
+    <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300"><strong>Observações / Dieta:</strong> ${SecurityService.escapeHTML(pet.careNotes || 'Nenhuma restrição')}</div>
   `;
   document.getElementById('modalPetSafety')?.classList.remove('hidden');
 }
@@ -662,9 +1028,10 @@ export async function submitPhotoRejection(event) {
     await updateDoc(doc(db, ...DATA_PATH, 'tasks', taskId), {
       status: 'reprovada', rejectReason: reason, proofPhotoUrl: ''
     });
+    showToast('Refação exigida! O responsável será notificado.', 'warning');
     document.getElementById('modalRejectPhoto')?.classList.add('hidden');
   } catch (err) {
-    alert(err.message);
+    showToast('Erro ao reprovar tarefa: ' + err.message, 'error');
   }
 }
 
@@ -695,10 +1062,11 @@ export async function submitNewTask(event) {
       title, category, petId, petName: petObj?.petName || '', assignedTo, scheduledTime,
       status: 'pendente', createdBy: AppState.currentUser?.username || 'sistema', createdAt: serverTimestamp()
     });
+    showToast('Tarefa agendada com sucesso!', 'success');
     document.getElementById('modalNewTask')?.classList.add('hidden');
     event.target.reset();
   } catch (err) {
-    alert('Erro ao criar tarefa: ' + err.message);
+    showToast('Erro ao criar tarefa: ' + err.message, 'error');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Agendar Tarefa'; }
   }

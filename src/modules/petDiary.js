@@ -2,6 +2,7 @@ import { collection, addDoc, onSnapshot, serverTimestamp } from 'firebase/firest
 import { db, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
 import { SecurityService, ImageService } from '../services/utils.js';
+import { showToast } from '../services/toast.js';
 
 export const DIARY_ACTIVITY_META = {
   'Refeição': { icon: 'fa-utensils', colorBg: 'bg-amber-500/20', colorText: 'text-amber-500', colorBorder: 'border-amber-500/40', ring: 'border-amber-500 bg-amber-500/15 text-amber-400' },
@@ -128,7 +129,7 @@ export function openPetDiaryModal(preselectedDocId = '') {
   const activeDogs = AppState.activePreCheckins || [];
 
   if (activeDogs.length === 0) {
-    alert('Não há hóspedes com status "ativo" no momento para registrar no Diário do Pet.');
+    showToast('Não há hóspedes ativos no momento para registrar no Diário do Pet.', 'warning');
     return;
   }
 
@@ -176,7 +177,7 @@ export async function handleDiaryPhotoPreview(event) {
     imgEl.src = dataUrl;
     imgEl.classList.remove('hidden');
   } catch (err) {
-    alert(err.message);
+    showToast(err.message, 'error');
   }
 }
 
@@ -190,7 +191,7 @@ export async function submitPetDiaryLog(event) {
   const originalHtml = btn ? btn.innerHTML : 'Publicar no Diário do Pet';
 
   if (!docId) {
-    alert('Selecione um hóspede ativo.');
+    showToast('Selecione um hóspede ativo.', 'warning');
     return;
   }
 
@@ -224,12 +225,12 @@ export async function submitPetDiaryLog(event) {
     });
 
     SecurityService.logAudit('DIÁRIO PET', `${activityType} registrada para ${dog?.petName || docId}`);
-    alert(`Atualização "${activityType}" enviada ao Diário de ${dog?.petName || 'seu pet'}!`);
+    showToast(`Atualização "${activityType}" enviada ao Diário de ${dog?.petName || 'seu pet'}!`, 'success');
     document.getElementById('modalPetDiary')?.classList.add('hidden');
     event.target.reset();
   } catch (err) {
     console.error('[Diário] Erro ao publicar:', err);
-    alert('Erro ao publicar no diário: ' + err.message);
+    showToast('Erro ao publicar no diário: ' + err.message, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;

@@ -1,5 +1,6 @@
 import { collection, doc, addDoc, updateDoc, onSnapshot, query, where, serverTimestamp } from 'firebase/firestore';
-import { db, DATA_PATH } from '../config/firebase.js';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
 import {
   formatDateBR,
@@ -12,8 +13,23 @@ import {
   buildCheckoutWhatsAppUrl,
   openCheckoutReceiptPDF
 } from '../services/utils.js';
+import { showToast } from '../services/toast.js';
+import { generatePixPayload, generatePixQrDataUrl } from '../services/pix.js';
 import { renderStaffOccupancyWidget } from '../services/capacity.js';
 import { syncTutorDiaryListeners } from './petDiary.js';
+
+function buildPixPayloadForDog(dog, amountOverride = null) {
+  const pixKey = (AppState.kennelSettings.pixKey || '').trim();
+  const amount = amountOverride !== null ? Number(amountOverride) : Number(dog?.stayTotal || 0);
+  if (!pixKey || amount <= 0) return '';
+  return generatePixPayload({
+    pixKey,
+    merchantName: AppState.kennelSettings.pixMerchantName || 'CANILFLOW HOTEL',
+    merchantCity: AppState.kennelSettings.pixMerchantCity || 'BRASILIA',
+    amount,
+    txid: `CF${String(dog?.id || 'ESTADIA').slice(0, 12).toUpperCase()}`
+  });
+}
 
 export function startPreCheckinStaffListeners(onFinanceRefresh) {
   const preCheckinsRef = collection(db, ...DATA_PATH, 'pre_checkins');
@@ -35,7 +51,7 @@ export function startPreCheckinStaffListeners(onFinanceRefresh) {
     renderStaffPendingCheckins();
   }, err => console.error('[Firestore] Erro KPI pendentes:', err.code, err.message));
 
-  // 3) Histórico de Check-outs Concluídos (Item 3 + Item 10 Financeiro)
+  // 3) Histórico de Check-outs Concluídos
   const unsubCompleted = onSnapshot(query(preCheckinsRef, where('status', '==', 'concluido')), (snapshot) => {
     AppState.completedPreCheckins = snapshot.docs
       .map(d => ({ id: d.id, ...d.data() }))
@@ -61,8 +77,12 @@ export function renderStaffPendingCheckins() {
     const dateStr = formatDateBR(data.checkinDate);
     const vac = renderVaccineBadgesHTML(data.vaccines, data.checkinDate);
     const notesHtml = data.careNotes
-      ? `<p class="text-xs text-amber-500 mt-2.5 bg-amber-500/10 p-2.5 rounded-xl border border-amber-500/20"><strong>⚠️ Notas:</strong> ${SecurityService.escapeHTML(data.careNotes)}</p>`
+      ? `<p class="text-xs text-amber-500 mt-2 bg-amber-500/10 p-2 rounded-xl border border-amber-500/20"><strong>⚠️ Notas:</strong> ${SecurityService.escapeHTML(data.careNotes)}</p>`
       : '';
+    const routinePills = [];
+    if (data.feedingTimes) routinePills.push(`<span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 text-[10px]"><i class="fa-solid fa-bowl-food mr-1"></i>${SecurityService.escapeHTML(data.feedingTimes)}</span>`);
+    if (data.medicationSchedule) routinePills.push(`<span class="px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/25 text-[10px]"><i class="fa-solid fa-pills mr-1"></i>${SecurityService.escapeHTML(data.medicationSchedule)}</span>`);
+    if (data.contractAccepted) routinePills.push(`<span class="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/25 text-[10px]"><i class="fa-solid fa-file-signature mr-1"></i>Termo OK</span>`);
 
     return `
       <article class="bg-slate-900 rounded-2xl p-5 border ${vac.report.overall === 'expired' ? 'border-rose-500/50' : 'border-slate-800'} shadow-sm flex flex-col justify-between gap-4">
@@ -80,6 +100,7 @@ export function renderStaffPendingCheckins() {
             <p><i class="fa-solid fa-calendar-day text-slate-400 w-5"></i>Previsão: <strong class="text-slate-100">${SecurityService.escapeHTML(dateStr)}</strong></p>
           </div>
           ${vac.html}
+          ${routinePills.length ? `<div class="flex flex-wrap gap-1.5 mt-2">${routinePills.join('')}</div>` : ''}
           ${notesHtml}
         </div>
         <button type="button" onclick="openStaffCheckinModal('${data.id}')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer">
@@ -112,13 +133,37 @@ export function openStaffCheckinModal(docId, fallbackPetName = '', fallbackTutor
     boxSel.innerHTML = html;
   }
 
+  // Bloco 2.5: Rotina Automática de Alimentação & Medicação no Check-in
+  const autoBox = document.getElementById('checkinAutoTasksWrapper');
+  const autoCb = document.getElementById('checkinAutoTasksCheckbox');
+  const autoSummary = document.getElementById('checkinAutoTasksSummary');
+  const assigneeSel = document.getElementById('checkinRoutineAssigneeSelect');
+
+  if (assigneeSel) {
+    const list = [{ username: 'adm0000', name: 'Administração' }, ...AppState.teamUsers.filter(u => u.username !== 'adm0000')];
+    assigneeSel.innerHTML = list.map(u => `<option value="${SecurityService.escapeHTML(u.username)}">${SecurityService.escapeHTML(u.name || u.username)}</option>`).join('');
+    if (AppState.currentUser?.username) assigneeSel.value = AppState.currentUser.username;
+  }
+
+  const hasRoutine = Boolean((record?.feedingTimes || '').trim() || (record?.medicationSchedule || '').trim());
+  if (autoBox && autoCb && autoSummary) {
+    if (hasRoutine) {
+      const parts = [];
+      if (record.feedingTimes) parts.push(`Alimentação (${record.feedingTimes}${record.feedingPortion ? ` • ${record.feedingPortion}` : ''})`);
+      if (record.medicationSchedule) parts.push(`Medicação (${record.medicationSchedule}${record.medicationNotes ? ` • ${record.medicationNotes}` : ''})`);
+      autoSummary.textContent = parts.join(' | ');
+      autoCb.checked = true;
+      autoBox.classList.remove('hidden');
+    } else {
+      autoCb.checked = false;
+      autoBox.classList.add('hidden');
+    }
+  }
+
   document.getElementById('modalStaffCheckin')?.classList.remove('hidden');
 }
 
-// =============================================================================
-// ITEM 6: CHECK-IN COM SINCRONIZAÇÃO AUTOMÁTICA -> FICHA PERMANENTE (clients)
-// =============================================================================
-async function syncGuestRecordOnCheckin(record, canil, docId) {
+async function syncGuestRecordOnCheckin(record, canil) {
   if (!record || !AppState.isBoss()) return;
   try {
     const phoneE164 = record.tutorPhoneE164 || normalizePhoneE164(record.tutorPhone || '');
@@ -138,6 +183,12 @@ async function syncGuestRecordOnCheckin(record, canil, docId) {
       canil: canil || 'Canil 01',
       sociability: record.sociability || 'Dócil',
       careNotes: record.careNotes || '',
+      emergencyContact: record.emergencyContact || '',
+      vetContact: record.vetContact || '',
+      feedingTimes: record.feedingTimes || '',
+      feedingPortion: record.feedingPortion || '',
+      medicationNotes: record.medicationNotes || '',
+      medicationSchedule: record.medicationSchedule || '',
       vacV10: record.vaccines?.v8 || '',
       vacRabia: record.vaccines?.rabies || '',
       vacGripe: record.vaccines?.flu || '',
@@ -168,13 +219,15 @@ export async function confirmDogArrival(event) {
   const originalText = btn.innerHTML;
 
   btn.disabled = true;
-  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>A gravar foto...';
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>A gravar check-in...';
 
   try {
     const docId = document.getElementById('checkinDocId').value;
     const canil = document.getElementById('checkinCanilSelect')?.value || 'Canil 01';
     const photoInput = document.getElementById('belongingsPhoto');
     const record = (AppState.pendingPreCheckins || []).find(p => p.id === docId);
+    const shouldGenerateTasks = document.getElementById('checkinAutoTasksCheckbox')?.checked;
+    const routineAssignee = document.getElementById('checkinRoutineAssigneeSelect')?.value || AppState.currentUser?.username || 'adm0000';
     let photoUrl = '';
 
     if (photoInput.files.length > 0) {
@@ -191,16 +244,27 @@ export async function confirmDogArrival(event) {
       checkinCompletedBy: AppState.currentUser?.email || AppState.currentUser?.username || 'Equipa'
     });
 
-    // Sincroniza ficha permanente do cliente/pet quando administrador efetua check-in
-    await syncGuestRecordOnCheckin(record, canil, docId);
+    await syncGuestRecordOnCheckin(record, canil);
 
-    SecurityService.logAudit('CHECK-IN', `Check-in de ${record?.petName || docId} no ${canil} com foto dos pertences.`);
-    alert(`Check-in efetuado com sucesso no ${canil}! Os pertences foram registrados.`);
+    let routineMsg = '';
+    if (shouldGenerateTasks) {
+      try {
+        const genFn = httpsCallable(functions, 'generatePetRoutineTasks');
+        const res = await genFn({ preCheckinId: docId, assignedTo: routineAssignee });
+        const created = Number(res?.data?.createdCount || 0);
+        if (created > 0) routineMsg = ` + ${created} tarefa(s) de rotina criadas!`;
+      } catch (routineErr) {
+        console.warn('[Rotina Automática] Aviso:', routineErr.message);
+      }
+    }
+
+    SecurityService.logAudit('CHECK-IN', `Check-in de ${record?.petName || docId} no ${canil} com foto dos pertences.${routineMsg}`);
+    showToast(`Check-in efetuado no ${canil}!${routineMsg}`, 'success');
     document.getElementById('modalStaffCheckin')?.classList.add('hidden');
     event.target.reset();
   } catch (error) {
     console.error('Falha ao concluir check-in:', error);
-    alert('Erro ao gravar: ' + error.message);
+    showToast('Erro ao gravar check-in: ' + error.message, 'error');
   } finally {
     btn.disabled = false;
     btn.innerHTML = originalText;
@@ -223,6 +287,19 @@ export function renderStaffActiveGuests() {
     const notesHtml = dog.careNotes
       ? `<p class="text-xs text-amber-500 mt-2 bg-amber-500/10 p-2 rounded-xl border border-amber-500/20"><strong>⚠️ Cuidados:</strong> ${SecurityService.escapeHTML(dog.careNotes)}</p>`
       : '';
+    const extraInfo = [];
+    if (dog.feedingTimes || dog.feedingPortion) {
+      extraInfo.push(`<div><i class="fa-solid fa-bowl-food text-emerald-400 w-4"></i><strong>Ração:</strong> ${SecurityService.escapeHTML(dog.feedingTimes || '-')} ${dog.feedingPortion ? `(${SecurityService.escapeHTML(dog.feedingPortion)})` : ''}</div>`);
+    }
+    if (dog.medicationNotes || dog.medicationSchedule) {
+      extraInfo.push(`<div><i class="fa-solid fa-pills text-rose-400 w-4"></i><strong>Medicação:</strong> ${SecurityService.escapeHTML(dog.medicationNotes || '-')} ${dog.medicationSchedule ? `• ${SecurityService.escapeHTML(dog.medicationSchedule)}` : ''}</div>`);
+    }
+    if (dog.emergencyContact) {
+      extraInfo.push(`<div><i class="fa-solid fa-phone-volume text-amber-400 w-4"></i><strong>Emergência:</strong> ${SecurityService.escapeHTML(dog.emergencyContact)}</div>`);
+    }
+    if (dog.vetContact) {
+      extraInfo.push(`<div><i class="fa-solid fa-stethoscope text-sky-400 w-4"></i><strong>Vet:</strong> ${SecurityService.escapeHTML(dog.vetContact)}</div>`);
+    }
 
     return `
       <article class="bg-slate-900 rounded-2xl p-5 border border-emerald-500/30 shadow-sm flex flex-col justify-between gap-4">
@@ -241,11 +318,14 @@ export function renderStaffActiveGuests() {
             </div>
           </div>
 
-          <div class="text-[11px] text-slate-400 font-mono">
-            <i class="fa-solid fa-right-to-bracket text-emerald-500 mr-1.5"></i>Entrada: ${SecurityService.escapeHTML(checkinStr)}
+          <div class="text-[11px] text-slate-400 font-mono flex items-center justify-between gap-2">
+            <span><i class="fa-solid fa-right-to-bracket text-emerald-500 mr-1.5"></i>Entrada: ${SecurityService.escapeHTML(checkinStr)}</span>
+            ${dog.signaturePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(dog.signaturePhotoUrl)}')" class="text-[10px] font-sans font-bold text-indigo-400 hover:underline cursor-pointer"><i class="fa-solid fa-file-signature mr-1"></i>Assinatura</button>` : ''}
           </div>
 
           ${vac.html}
+
+          ${extraInfo.length ? `<div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 space-y-1">${extraInfo.join('')}</div>` : ''}
 
           ${dog.belongingsPhotoUrl ? `
             <div class="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
@@ -270,6 +350,41 @@ export function renderStaffActiveGuests() {
   }).join('');
 }
 
+export async function refreshCheckoutPixPreview() {
+  const box = document.getElementById('checkoutPixPreviewBox');
+  const qrImg = document.getElementById('checkoutPixQrImg');
+  const codeInput = document.getElementById('checkoutPixCodeInput');
+  if (!box || !qrImg || !codeInput) return;
+
+  const docId = document.getElementById('checkoutDocId')?.value;
+  const amount = Number(document.getElementById('checkoutStayTotalInput')?.value || 0);
+  const dog = (AppState.activePreCheckins || []).find(d => d.id === docId) || { id: docId };
+
+  const payload = buildPixPayloadForDog(dog, amount);
+  if (!payload) {
+    box.classList.add('hidden');
+    codeInput.value = '';
+    qrImg.src = '';
+    return;
+  }
+
+  codeInput.value = payload;
+  const qrDataUrl = await generatePixQrDataUrl(payload);
+  if (qrDataUrl) qrImg.src = qrDataUrl;
+  box.classList.remove('hidden');
+}
+
+export async function copyCheckoutPix() {
+  const code = document.getElementById('checkoutPixCodeInput')?.value || '';
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    showToast('Código Pix Copia e Cola copiado!', 'success');
+  } catch (_) {
+    showToast('Selecione e copie o código Pix manualmente.', 'info');
+  }
+}
+
 export function openStaffCheckoutModal(docId) {
   const dog = (AppState.activePreCheckins || []).find(d => d.id === docId);
   if (!dog) return;
@@ -279,7 +394,6 @@ export function openStaffCheckoutModal(docId) {
   document.getElementById('checkoutTutorInfo').textContent = `Tutor: ${dog.tutorName || '-'} • ${dog.tutorPhone || '-'}${dog.canil ? ` • ${dog.canil}` : ''}`;
   document.getElementById('checkoutCheckinTime').textContent = `Check-in: ${formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate)}`;
 
-  // Cálculo automático de diárias & valor estimado (Item 6)
   const startDate = new Date(dog.checkinCompletedAt || `${dog.checkinDate}T00:00:00`);
   const now = new Date();
   const diffDays = Number.isNaN(startDate.getTime()) ? 1 : Math.max(1, Math.ceil((now - startDate) / (1000 * 60 * 60 * 24)));
@@ -310,6 +424,7 @@ export function openStaffCheckoutModal(docId) {
   if (confirmBox) confirmBox.checked = false;
   if (notesInput) notesInput.value = '';
 
+  refreshCheckoutPixPreview();
   document.getElementById('modalStaffCheckout')?.classList.remove('hidden');
 }
 
@@ -319,6 +434,7 @@ export function recalcCheckoutTotal() {
   if (totalInput) {
     totalInput.value = (nights * Number(AppState.kennelSettings.dailyRate || 90)).toFixed(2);
   }
+  refreshCheckoutPixPreview();
 }
 
 export async function confirmDogCheckout(event) {
@@ -356,11 +472,11 @@ export async function confirmDogCheckout(event) {
     });
 
     SecurityService.logAudit('CHECK-OUT', `Check-out de ${dog?.petName || docId} (${stayNights}d • ${formatBRL(stayTotal)} • ${paymentStatus}) às ${now.toLocaleString('pt-BR')}.`);
-    alert(`Check-out concluído com sucesso! Saída registrada em ${now.toLocaleString('pt-BR')}.`);
+    showToast(`Check-out concluído! Saída registrada em ${now.toLocaleString('pt-BR')}.`, 'success');
     document.getElementById('modalStaffCheckout')?.classList.add('hidden');
   } catch (err) {
     console.error('[Check-out] Erro ao concluir saída:', err);
-    alert('Erro ao concluir check-out: ' + err.message);
+    showToast('Erro ao concluir check-out: ' + err.message, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -369,24 +485,54 @@ export async function confirmDogCheckout(event) {
   }
 }
 
-// =============================================================================
-// ITEM 3: HISTÓRICO DE CHECK-OUTS + COMPROVANTE WHATSAPP & PDF
-// =============================================================================
+export function setSearchCheckouts(value) {
+  AppState.searchCheckouts = String(value || '').trim().toLowerCase();
+  renderStaffCompletedCheckouts();
+}
+
+export async function toggleCheckoutPaymentStatus(docId, nextStatus) {
+  if (!AppState.isBoss()) {
+    showToast('Apenas o administrador (Chefe/ADM) pode alterar o status de pagamento.', 'warning');
+    return;
+  }
+  try {
+    await updateDoc(doc(db, ...DATA_PATH, 'pre_checkins', docId), { paymentStatus: nextStatus });
+    const dog = (AppState.completedPreCheckins || []).find(d => d.id === docId);
+    SecurityService.logAudit('PAGAMENTO CHECK-OUT', `${dog?.petName || docId} marcado como ${nextStatus}.`);
+    showToast(`Pagamento marcado como ${nextStatus}!`, 'success');
+  } catch (err) {
+    showToast('Erro ao atualizar pagamento: ' + err.message, 'error');
+  }
+}
+
 export function renderStaffCompletedCheckouts() {
   const container = document.getElementById('staffCompletedCheckouts');
   const countEl = document.getElementById('completedCheckoutsCount');
   if (!container) return;
 
-  const list = AppState.completedPreCheckins || [];
+  let list = AppState.completedPreCheckins || [];
   if (countEl) countEl.textContent = `${list.length} concluído(s)`;
 
+  if (AppState.searchCheckouts) {
+    const q = AppState.searchCheckouts;
+    list = list.filter(d =>
+      (d.petName || '').toLowerCase().includes(q) ||
+      (d.tutorName || '').toLowerCase().includes(q) ||
+      (d.tutorPhone || '').toLowerCase().includes(q) ||
+      (d.canil || '').toLowerCase().includes(q)
+    );
+  }
+
   if (list.length === 0) {
-    container.innerHTML = '<p class="text-slate-400 text-xs col-span-full bg-slate-900 border border-slate-800 rounded-2xl p-5">Nenhum check-out finalizado ainda.</p>';
+    container.innerHTML = '<p class="text-slate-400 text-xs col-span-full bg-slate-900 border border-slate-800 rounded-2xl p-5">Nenhum check-out encontrado.</p>';
     return;
   }
 
-  container.innerHTML = list.slice(0, 12).map(dog => {
-    const waUrl = buildCheckoutWhatsAppUrl(dog);
+  const isBoss = AppState.isBoss();
+  container.innerHTML = list.slice(0, 18).map(dog => {
+    const pixPayload = buildPixPayloadForDog(dog);
+    const waUrl = buildCheckoutWhatsAppUrl(dog, pixPayload);
+    const isPaid = dog.paymentStatus === 'Pago';
     return `
       <article class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1.5">
@@ -400,14 +546,21 @@ export function renderStaffCompletedCheckouts() {
             <div><i class="fa-solid fa-door-open text-sky-400 w-4"></i>${SecurityService.escapeHTML(dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO))}</div>
           </div>
           ${dog.stayTotal ? `
-            <div class="text-xs font-bold ${dog.paymentStatus === 'Pago' ? 'text-emerald-500' : 'text-amber-500'}">
-              ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1}d • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span class="text-xs font-bold ${isPaid ? 'text-emerald-500' : 'text-amber-500'}">
+                ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1}d • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})
+              </span>
+              ${isBoss ? `
+                <button type="button" onclick="toggleCheckoutPaymentStatus('${dog.id}', '${isPaid ? 'Pendente' : 'Pago'}')" class="px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${isPaid ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700' : 'bg-emerald-600 border-emerald-500 text-white hover:bg-emerald-500'}">
+                  ${isPaid ? 'Marcar Pendente' : 'Confirmar Pgto'}
+                </button>
+              ` : ''}
             </div>
           ` : ''}
         </div>
         <div class="pt-2.5 border-t border-slate-800 flex gap-2">
           <a href="${SecurityService.escapeHTML(waUrl)}" target="_blank" rel="noopener noreferrer" class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold text-center transition">
-            <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp
+            <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp${pixPayload && !isPaid ? ' + Pix' : ''}
           </a>
           <button type="button" onclick="printCheckoutReceipt('${dog.id}')" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-bold transition cursor-pointer" title="Comprovante PDF">
             <i class="fa-solid fa-file-pdf text-rose-400 mr-1"></i>PDF
@@ -418,14 +571,15 @@ export function renderStaffCompletedCheckouts() {
   }).join('');
 }
 
-export function printCheckoutReceipt(docId) {
+export async function printCheckoutReceipt(docId) {
   const dog = (AppState.completedPreCheckins || []).find(d => d.id === docId);
-  if (dog) openCheckoutReceiptPDF(dog);
+  if (!dog) return;
+  const pixPayload = buildPixPayloadForDog(dog);
+  const qrDataUrl = pixPayload && dog.paymentStatus !== 'Pago' ? await generatePixQrDataUrl(pixPayload) : '';
+  const opened = openCheckoutReceiptPDF(dog, pixPayload, qrDataUrl);
+  if (!opened) showToast('Permita pop-ups para gerar o comprovante PDF.', 'warning');
 }
 
-// =============================================================================
-// PORTAL DO TUTOR: LISTA DE CÃES EM TEMPO REAL (COM SELOS DE VACINA)
-// =============================================================================
 export function renderTutorPets() {
   if (!AppState.tutorUser) return;
   const listContainer = document.getElementById('tutorPetsList');

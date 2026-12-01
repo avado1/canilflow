@@ -1,7 +1,8 @@
 import { collection, doc, onSnapshot, setDoc, increment, serverTimestamp } from 'firebase/firestore';
 import { db, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
-import { enumerateDatesISO, formatDateBR, getTodayISO, SecurityService } from './utils.js';
+import { enumerateDatesISO, getTodayISO, SecurityService } from './utils.js';
+import { showToast } from './toast.js';
 
 export function startKennelCapacityListeners(onUpdate) {
   const settingsRef = doc(db, ...DATA_PATH, 'settings', 'kennel');
@@ -13,7 +14,10 @@ export function startKennelCapacityListeners(onUpdate) {
       AppState.kennelSettings = {
         totalBoxes: Number(data.totalBoxes) > 0 ? Number(data.totalBoxes) : 15,
         dailyRate: Number(data.dailyRate) >= 0 ? Number(data.dailyRate) : 90,
-        kennelName: data.kennelName || 'CanilFlow Hotel & Creche'
+        kennelName: data.kennelName || 'CanilFlow Hotel & Creche',
+        pixKey: data.pixKey || '',
+        pixMerchantName: data.pixMerchantName || 'CANILFLOW HOTEL',
+        pixMerchantCity: data.pixMerchantCity || 'BRASILIA'
       };
     }
     syncKennelSettingsInputs();
@@ -36,8 +40,14 @@ export function startKennelCapacityListeners(onUpdate) {
 export function syncKennelSettingsInputs() {
   const boxesEl = document.getElementById('cfgTotalBoxes');
   const rateEl = document.getElementById('cfgDailyRate');
+  const pixKeyEl = document.getElementById('cfgPixKey');
+  const pixNameEl = document.getElementById('cfgPixMerchantName');
+  const pixCityEl = document.getElementById('cfgPixMerchantCity');
   if (boxesEl) boxesEl.value = AppState.kennelSettings.totalBoxes;
   if (rateEl) rateEl.value = AppState.kennelSettings.dailyRate;
+  if (pixKeyEl) pixKeyEl.value = AppState.kennelSettings.pixKey || '';
+  if (pixNameEl) pixNameEl.value = AppState.kennelSettings.pixMerchantName || 'CANILFLOW HOTEL';
+  if (pixCityEl) pixCityEl.value = AppState.kennelSettings.pixMerchantCity || 'BRASILIA';
 }
 
 export async function saveKennelSettings(event) {
@@ -45,26 +55,28 @@ export async function saveKennelSettings(event) {
   if (!AppState.isBoss()) return;
   const totalBoxes = Math.max(1, Math.min(200, Number(document.getElementById('cfgTotalBoxes')?.value || 15)));
   const dailyRate = Math.max(0, Number(document.getElementById('cfgDailyRate')?.value || 90));
+  const pixKey = (document.getElementById('cfgPixKey')?.value ?? AppState.kennelSettings.pixKey ?? '').trim();
+  const pixMerchantName = (document.getElementById('cfgPixMerchantName')?.value ?? AppState.kennelSettings.pixMerchantName ?? 'CANILFLOW HOTEL').trim();
+  const pixMerchantCity = (document.getElementById('cfgPixMerchantCity')?.value ?? AppState.kennelSettings.pixMerchantCity ?? 'BRASILIA').trim();
 
   try {
     await setDoc(doc(db, ...DATA_PATH, 'settings', 'kennel'), {
       totalBoxes,
       dailyRate,
       kennelName: AppState.kennelSettings.kennelName || 'CanilFlow Hotel & Creche',
+      pixKey,
+      pixMerchantName,
+      pixMerchantCity,
       updatedBy: AppState.currentUser?.username || 'adm0000',
       updatedAt: serverTimestamp()
     }, { merge: true });
     SecurityService.logAudit('CAPACIDADE', `Configuração atualizada: ${totalBoxes} boxes, diária R$ ${dailyRate.toFixed(2)}`);
-    alert('Configurações de capacidade e diária atualizadas!');
+    showToast('Configurações de capacidade, diária e Pix salvas!', 'success');
   } catch (err) {
-    alert('Erro ao salvar configurações: ' + err.message);
+    showToast('Erro ao salvar configurações: ' + err.message, 'error');
   }
 }
 
-/**
- * Calcula disponibilidade por data (anti-overbooking).
- * Usa occupancyMap (não contém PII, seguro para tutores) + bookings locais na visão da equipe.
- */
 export function checkDateRangeAvailability(checkinISO, checkoutISO) {
   const totalBoxes = Number(AppState.kennelSettings.totalBoxes || 15);
   const dates = enumerateDatesISO(checkinISO, checkoutISO);
@@ -77,7 +89,6 @@ export function checkDateRangeAvailability(checkinISO, checkoutISO) {
 
   const details = dates.map(dateStr => {
     const bookedCount = Number(AppState.occupancyMap[dateStr] || 0);
-    // Se staff logado, considera o maior entre occupancyMap e (reservas ativas no dia + hóspedes hoje)
     let staffOverlap = 0;
     if (AppState.currentUser) {
       staffOverlap = (AppState.staffBookings || []).filter(b =>
@@ -104,9 +115,6 @@ export function checkDateRangeAvailability(checkinISO, checkoutISO) {
   };
 }
 
-/**
- * Incrementa ou decrementa o contador anônimo de ocupação (sem PII) para cada data do período.
- */
 export async function adjustOccupancyForRange(checkinISO, checkoutISO, delta = 1) {
   const dates = enumerateDatesISO(checkinISO, checkoutISO);
   await Promise.all(
@@ -124,9 +132,6 @@ export async function adjustOccupancyForRange(checkinISO, checkoutISO, delta = 1
   );
 }
 
-/**
- * Renderiza o Mapa de Ocupação dos próximos 7 dias no Painel da Equipa.
- */
 export function renderStaffOccupancyWidget() {
   const container = document.getElementById('staffOccupancyGrid');
   const summaryEl = document.getElementById('staffOccupancySummary');

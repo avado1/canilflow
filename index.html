@@ -80,7 +80,10 @@
         </div>
 
         <div id="headerTutorControls" class="hidden">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnTutorNotifyPermission" type="button" onclick="requestPhoneNotifications()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-amber-500 transition flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-bell"></i><span id="tutorNotifyBtnLabel">Alertas</span>
+            </button>
             <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
               <i class="fa-solid fa-mobile-screen-button text-emerald-500 text-xs"></i><span id="headerTutorPhone" class="text-xs font-mono font-bold text-slate-100">--</span>
             </div>
@@ -171,8 +174,8 @@
             <input type="text" id="loginUsernameInput" required class="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 transition">
           </div>
           <div>
-            <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1.5">Senha (6 Dígitos)</label>
-            <input type="password" id="loginPasswordInput" required minlength="6" maxlength="6" placeholder="••••••" class="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 transition">
+            <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1.5">Senha (6+ Caracteres)</label>
+            <input type="password" id="loginPasswordInput" required minlength="6" maxlength="64" placeholder="••••••" class="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 outline-none focus:border-indigo-500 transition">
           </div>
           <div id="loginErrorBox" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-400"></div>
           <button id="loginSubmitBtn" type="submit" class="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm transition cursor-pointer">
@@ -319,7 +322,7 @@
       </div>
     </section>
 
-    <!-- ITEM 3: HISTÓRICO DE CHECK-OUTS + COMPROVANTE WHATSAPP & PDF -->
+    <!-- ITEM 3: HISTÓRICO DE CHECK-OUTS + COMPROVANTE WHATSAPP, PIX & PDF -->
     <details id="staffCompletedCheckoutsSection" class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
       <summary class="flex items-center justify-between cursor-pointer list-none select-none">
         <span class="text-sm font-extrabold text-slate-100 flex items-center gap-2">
@@ -327,6 +330,10 @@
         </span>
         <span id="completedCheckoutsCount" class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[11px] font-bold">0 concluído(s)</span>
       </summary>
+      <div class="mt-3 relative">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+        <input type="search" id="searchCheckoutsInput" oninput="setSearchCheckouts(this.value)" placeholder="Buscar check-out por nome do pet, tutor, telefone ou box..." class="w-full sm:w-96 pl-9 pr-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-100 outline-none focus:border-sky-500" />
+      </div>
       <div id="staffCompletedCheckouts" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-4"></div>
     </details>
 
@@ -377,12 +384,20 @@
           <button type="button" onclick="setStaffBookingFilter('checkin_realizado')" data-filter="checkin_realizado" class="booking-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">No Check-in</button>
           <button type="button" onclick="setStaffBookingFilter('recusado')" data-filter="recusado" class="booking-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Recusadas</button>
         </div>
+        <div class="relative w-full sm:w-72">
+          <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+          <input type="search" id="searchBookingsInput" oninput="setSearchBookings(this.value)" placeholder="Buscar reserva por pet ou tutor..." class="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-100 outline-none focus:border-indigo-500" />
+        </div>
       </div>
       <div id="staffBookingsGridContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
     <!-- ABA HÓSPEDES -->
     <section id="tabContentGuests" class="hidden space-y-4">
+      <div class="relative w-full sm:w-80">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+        <input type="search" id="searchGuestsInput" oninput="setSearchGuests(this.value)" placeholder="Buscar hóspede por pet, raça, tutor ou box..." class="w-full pl-9 pr-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-100 outline-none focus:border-emerald-500" />
+      </div>
       <div id="guestsGridContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
@@ -428,11 +443,16 @@
       <div id="bathsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- ABA FINANCEIRO + ITEM 10: EXPORTAÇÃO CSV & PDF -->
+    <!-- ABA FINANCEIRO + FLUXO DE CAIXA + PIX + DESPESAS -->
     <section id="tabContentFinance" class="hidden admin-only space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h3 class="text-base font-extrabold text-slate-50"><i class="fa-solid fa-chart-line text-emerald-500 mr-2"></i>Painel Financeiro (Pacotes + Diárias)</h3>
-        <div class="flex flex-wrap gap-2">
+        <h3 class="text-base font-extrabold text-slate-50"><i class="fa-solid fa-chart-line text-emerald-500 mr-2"></i>Financeiro &amp; Fluxo de Caixa</h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800">
+            <span class="text-[10px] font-bold text-slate-400 uppercase">Mês</span>
+            <input type="month" id="finMonthFilter" onchange="setFinanceMonthFilter(this.value)" class="bg-transparent text-xs text-slate-100 outline-none" />
+            <button type="button" onclick="document.getElementById('finMonthFilter').value=''; setFinanceMonthFilter('');" class="text-[10px] text-slate-400 hover:text-slate-100 px-1 cursor-pointer" title="Ver todos os meses"><i class="fa-solid fa-xmark"></i></button>
+          </div>
           <button type="button" onclick="handleExportFinancialCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer">
             <i class="fa-solid fa-file-csv mr-1.5"></i>Exportar CSV
           </button>
@@ -442,14 +462,54 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Receita Confirmada (Pagos)</div><div id="finPaidTotal" class="text-2xl font-bold text-emerald-500">R$ 0,00</div></div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Entradas Confirmadas</div><div id="finPaidTotal" class="text-2xl font-bold text-emerald-500">R$ 0,00</div></div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">A Receber (Pendentes)</div><div id="finPendingTotal" class="text-2xl font-bold text-amber-500">R$ 0,00</div></div>
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Pacotes Ativos</div><div id="finActivePackagesCount" class="text-2xl font-bold text-slate-50">0</div></div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Despesas (Saídas)</div><div id="finExpensesTotal" class="text-2xl font-bold text-rose-500">R$ 0,00</div></div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Saldo Líquido</div><div id="finNetBalance" class="text-2xl font-bold text-emerald-400">R$ 0,00</div></div>
+      </div>
+
+      <!-- Configuração Pix (Offline EMVCo — zero serviços terceiros) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-sm text-slate-50"><i class="fa-brands fa-pix text-emerald-400 mr-1.5"></i>Configuração Pix (QR Code &amp; Copia e Cola no Check-out)</h3>
+            <p class="text-[11px] text-slate-400">Gerado 100% localmente no navegador (padrão EMVCo/BCB) — sem expor chave a APIs externas.</p>
+          </div>
+        </div>
+        <form onsubmit="saveKennelSettings(event); return false;" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-5"><label class="block text-[10px] text-slate-400 mb-1">Chave Pix (CPF, CNPJ, E-mail, Celular ou Aleatória)</label><input type="text" id="cfgPixKey" placeholder="Ex: 00000000000199 ou financeiro@canil.com" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" /></div>
+          <div class="sm:col-span-3"><label class="block text-[10px] text-slate-400 mb-1">Nome Recebedor</label><input type="text" id="cfgPixMerchantName" placeholder="CANILFLOW HOTEL" maxlength="25" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Cidade</label><input type="text" id="cfgPixMerchantCity" placeholder="BRASILIA" maxlength="15" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" /></div>
+          <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer">Salvar Pix</button></div>
+        </form>
+      </div>
+
+      <!-- Recebíveis de Check-outs (Baixa em 1 Clique) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h3 class="font-bold text-sm text-slate-50"><i class="fa-solid fa-receipt text-sky-400 mr-1.5"></i>Diárias &amp; Check-outs (Confirmação de Pagamento)</h3>
+        <div id="checkoutFinancialListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+
+      <!-- Lançamento e Histórico de Despesas -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h3 class="font-bold text-sm text-slate-50"><i class="fa-solid fa-arrow-trend-down text-rose-400 mr-1.5"></i>Despesas Operacionais (Saídas)</h3>
+        <form onsubmit="submitExpense(event); return false;" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-3"><label class="block text-[10px] text-slate-400 mb-1">Descrição *</label><input type="text" id="expDescInput" required placeholder="Ex: Ração Premium 20kg" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Categoria</label><select id="expCategoryInput" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100"><option value="Ração / Insumos">Ração / Insumos</option><option value="Limpeza">Limpeza</option><option value="Folha / Equipa">Folha / Equipa</option><option value="Veterinário">Veterinário</option><option value="Estrutura / Aluguel">Estrutura / Aluguel</option><option value="Outros">Outros</option></select></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Valor (R$) *</label><input type="number" id="expAmountInput" required min="0.01" step="0.01" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Data *</label><input type="date" id="expDateInput" required class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Observação</label><input type="text" id="expNotesInput" placeholder="Opcional" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100" /></div>
+          <div class="sm:col-span-1"><button type="submit" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer">+ Lançar</button></div>
+        </form>
+        <div id="expensesListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
       </div>
 
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 class="font-bold text-sm text-slate-50">Criar Pacote Personalizado</h3>
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-slate-50">Criar Pacote Personalizado</h3>
+          <span class="text-xs text-slate-400"><strong id="finActivePackagesCount" class="text-slate-100">0</strong> pacote(s) ativos</span>
+        </div>
         <form onsubmit="submitCustomPackage(event); return false;" class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
           <div><label class="block text-[10px] text-slate-400 mb-1">Nome</label><input type="text" id="pkgNameInput" required class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100" /></div>
           <div><label class="block text-[10px] text-slate-400 mb-1">Tipo</label><select id="pkgTypeInput" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100"><option>Hotelaria</option><option>Day Care</option><option>Mensal</option></select></div>
@@ -473,15 +533,19 @@
       </div>
     </section>
 
-    <!-- ABA EQUIPE -->
+    <!-- ABA EQUIPE (GESTÃO REAL DE CONTAS FIREBASE AUTH VIA CLOUD FUNCTIONS) -->
     <section id="tabContentTeam" class="hidden admin-only space-y-5">
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <h3 class="font-bold text-sm text-slate-50 mb-4">Cadastrar Membro na Escala</h3>
-        <form onsubmit="submitTeamMember(event); return false;" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div class="sm:col-span-4 flex items-center rounded-xl bg-slate-950 border border-slate-700"><input type="text" id="teamUsernameInput" required placeholder="func01" class="w-full pl-3.5 pr-1 py-2.5 bg-transparent text-xs text-slate-100 outline-none" /><span class="pr-3 py-2.5 text-[11px] text-indigo-400">@canilflow.local</span></div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+        <div>
+          <h3 class="font-bold text-sm text-slate-50">Criar / Atualizar Conta de Login da Equipe</h3>
+          <p class="text-[11px] text-slate-400">Cria automaticamente a credencial real no Firebase Auth via backend seguro (sem precisar acessar o Console).</p>
+        </div>
+        <form onsubmit="submitTeamMember(event); return false;" class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2">
+          <div class="sm:col-span-3 flex items-center rounded-xl bg-slate-950 border border-slate-700"><input type="text" id="teamUsernameInput" required placeholder="func01" class="w-full pl-3 pr-1 py-2.5 bg-transparent text-xs text-slate-100 outline-none" /><span class="pr-2.5 py-2.5 text-[10px] text-indigo-400">@canilflow.local</span></div>
           <div class="sm:col-span-3"><input type="text" id="teamNameInput" required placeholder="Nome de Exibição" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" /></div>
-          <div class="sm:col-span-3"><select id="teamRoleInput" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none"><option value="funcionario">Funcionário</option><option value="chefe">Chefe / ADM</option></select></div>
-          <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white cursor-pointer">+ Salvar</button></div>
+          <div class="sm:col-span-2"><input type="password" id="teamPasswordInput" required minlength="6" maxlength="64" placeholder="Senha (6+)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" /></div>
+          <div class="sm:col-span-2"><select id="teamRoleInput" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none"><option value="funcionario">Funcionário</option><option value="chefe">Chefe / ADM</option></select></div>
+          <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white cursor-pointer">+ Criar Conta</button></div>
         </form>
       </div>
       <div id="teamListContainer" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
@@ -565,7 +629,24 @@
               </select>
             </div>
           </div>
-          <textarea id="preCareNotes" rows="2" placeholder="Observações de dieta/alergia/medicação" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-sm text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500"></textarea>
+          <textarea id="preCareNotes" rows="2" placeholder="Observações gerais de comportamento ou alergias" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-sm text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500"></textarea>
+
+          <!-- Emergência & Veterinário -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input type="text" id="preEmergencyContact" maxlength="180" placeholder="Contato de Emergência (Nome e Tel.)" class="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 w-full outline-none focus:border-emerald-500" />
+            <input type="text" id="preVetContact" maxlength="180" placeholder="Veterinário / Clínica (Nome e Tel.)" class="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 w-full outline-none focus:border-emerald-500" />
+          </div>
+
+          <!-- Rotina de Alimentação & Medicação (gera checklist automático no check-in) -->
+          <div class="p-3.5 rounded-2xl bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 space-y-2.5">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400"><i class="fa-solid fa-bowl-food mr-1.5"></i>Rotina de Alimentação &amp; Medicação</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input type="text" id="preFeedingTimes" maxlength="120" placeholder="Horários da ração (ex: 08:00, 18:00)" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500" />
+              <input type="text" id="preFeedingPortion" maxlength="120" placeholder="Porção / Marca (ex: 150g Golden)" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500" />
+              <input type="text" id="preMedicationNotes" maxlength="300" placeholder="Medicação / Dosagem (se houver)" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500" />
+              <input type="text" id="preMedicationSchedule" maxlength="120" placeholder="Horários medicação (ex: 09:00, 21:00)" class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none focus:border-emerald-500" />
+            </div>
+          </div>
 
           <div class="bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 rounded-2xl p-4 space-y-2.5">
             <div class="flex items-start gap-3">
@@ -624,7 +705,28 @@
             <div id="preCheckinVaccineValidationBox" class="hidden"></div>
           </div>
 
-          <div class="flex items-start gap-2.5 pt-2">
+          <!-- Termo de Hospedagem & Assinatura Digital -->
+          <div class="border-t border-gray-200 dark:border-slate-800 pt-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-bold text-gray-800 dark:text-slate-200"><i class="fa-solid fa-file-signature text-indigo-500 mr-1.5"></i>Termo de Hospedagem &amp; Assinatura Digital</p>
+              <button type="button" onclick="clearSignaturePad('preSignatureCanvas')" class="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer">Limpar Assinatura</button>
+            </div>
+            <div class="p-3 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 text-[11px] text-gray-600 dark:text-slate-400 leading-relaxed max-h-24 overflow-y-auto">
+              Declaro que as informações de saúde, vacinação e comportamento fornecidas são verdadeiras. Autorizo a equipe do CanilFlow a acionar atendimento veterinário de urgência caso necessário, comunicando imediatamente o responsável ou contato de emergência informado.
+            </div>
+            <div class="rounded-xl border-2 border-dashed border-gray-300 dark:border-slate-700 bg-white overflow-hidden">
+              <canvas id="preSignatureCanvas" width="520" height="120" class="w-full h-28 touch-none cursor-crosshair block"></canvas>
+            </div>
+            <p class="text-[10px] text-gray-400 dark:text-slate-500 text-center">Assine com o dedo ou mouse no quadro acima (opcional se preferir apenas o aceite digital abaixo).</p>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="preContractAccepted" required class="mt-0.5 w-4 h-4 text-emerald-600 rounded border-gray-300 dark:border-slate-600 focus:ring-emerald-500 cursor-pointer" />
+              <span class="text-[11px] text-gray-600 dark:text-slate-300 leading-tight font-medium">
+                Li e aceito o <strong>Termo de Hospedagem e Autorização Veterinária de Emergência</strong> (v1.0). *
+              </span>
+            </label>
+          </div>
+
+          <div class="flex items-start gap-2.5 pt-1">
             <input type="checkbox" id="guestLgpd" required class="mt-0.5 w-4 h-4 text-emerald-600 rounded border-gray-300 dark:border-slate-600 focus:ring-emerald-500 cursor-pointer" />
             <label for="guestLgpd" class="text-[11px] text-gray-500 dark:text-slate-400 leading-tight cursor-pointer">
               Concordo com o tratamento seguro dos meus dados exclusivamente para o bem-estar e cuidado individualizado do meu pet durante a hospedagem (LGPD).
@@ -664,6 +766,21 @@
             <label class="block text-sm font-bold text-gray-800 dark:text-slate-200 mb-1">📸 Foto dos Pertences <span class="text-rose-500">*</span></label>
             <p class="text-xs text-gray-500 dark:text-slate-400 mb-3">Fotografe a trela, coleira, ração e brinquedos. Essencial para a conferência no check-out.</p>
             <input type="file" id="belongingsPhoto" accept="image/*" capture="environment" required class="w-full text-xs text-gray-600 dark:text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-emerald-100 dark:file:bg-emerald-500/20 file:text-emerald-700 dark:file:text-emerald-300 hover:file:bg-emerald-200 cursor-pointer">
+          </div>
+
+          <!-- Geração Automática de Rotina no Checklist (Bloco 2.5) -->
+          <div id="checkinAutoTasksWrapper" class="hidden p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 space-y-2.5">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" id="checkinAutoTasksCheckbox" checked class="mt-0.5 w-4 h-4 text-indigo-600 rounded cursor-pointer" />
+              <div class="text-xs text-indigo-900 dark:text-indigo-200">
+                <strong>Gerar tarefas automáticas de rotina no Checklist</strong>
+                <div id="checkinAutoTasksSummary" class="text-[11px] text-indigo-700 dark:text-indigo-300/90 mt-0.5"></div>
+              </div>
+            </label>
+            <div class="flex items-center gap-2">
+              <label class="text-[11px] font-bold text-indigo-800 dark:text-indigo-300">Atribuir a:</label>
+              <select id="checkinRoutineAssigneeSelect" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none"></select>
+            </div>
           </div>
 
           <div class="flex gap-3 pt-3 border-t border-gray-200 dark:border-slate-800">
@@ -710,7 +827,7 @@
             </div>
           </div>
 
-          <!-- Fechamento Financeiro Automático (Item 6) -->
+          <!-- Fechamento Financeiro Automático + Pix QR Code Offline -->
           <div class="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800">
             <div>
               <label class="block text-[10px] font-bold text-slate-400 mb-1">Diárias</label>
@@ -718,7 +835,7 @@
             </div>
             <div>
               <label class="block text-[10px] font-bold text-slate-400 mb-1">Total (R$)</label>
-              <input type="number" id="checkoutStayTotalInput" min="0" step="0.01" value="0" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-emerald-400 font-bold outline-none" />
+              <input type="number" id="checkoutStayTotalInput" min="0" step="0.01" value="0" oninput="refreshCheckoutPixPreview()" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-emerald-400 font-bold outline-none" />
             </div>
             <div>
               <label class="block text-[10px] font-bold text-slate-400 mb-1">Pagamento</label>
@@ -726,6 +843,15 @@
                 <option value="Pago">Pago</option>
                 <option value="Pendente">Pendente</option>
               </select>
+            </div>
+          </div>
+
+          <div id="checkoutPixPreviewBox" class="hidden p-3.5 rounded-2xl bg-slate-950 border border-emerald-500/30 flex items-center gap-3">
+            <img id="checkoutPixQrImg" src="" alt="QR Code Pix" class="w-24 h-24 rounded-xl bg-white p-1 border border-slate-700 flex-shrink-0" />
+            <div class="flex-1 min-w-0 space-y-2">
+              <div class="text-[11px] font-bold text-emerald-400"><i class="fa-brands fa-pix mr-1"></i>Pix Instantâneo (EMVCo Local)</div>
+              <input type="text" id="checkoutPixCodeInput" readonly class="w-full px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300 outline-none" />
+              <button type="button" onclick="copyCheckoutPix()" class="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"><i class="fa-regular fa-copy mr-1"></i>Copiar Pix Copia e Cola</button>
             </div>
           </div>
 
@@ -1106,6 +1232,13 @@
             <p class="text-[11px] text-slate-400 mt-0.5">Protege cotas de IA, Firestore e Storage. Configure <code class="text-slate-200">appCheckSiteKey</code> em <code class="text-slate-200">public/firebase-config.js</code>.</p>
           </div>
           <span id="appCheckStatusBadge" class="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-500 text-[10px] font-extrabold uppercase flex-shrink-0">Aguardando Site Key</span>
+        </div>
+        <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-emerald-400"><i class="fa-solid fa-server mr-1.5"></i>Backend Zero-Trust (Cloud Functions)</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Criação de logins da equipe, registro de tokens Push FCM (<code class="text-slate-200">vapidKey</code>) e rotinas automáticas executados com validação server-side.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[10px] font-extrabold uppercase flex-shrink-0">Blindado</span>
         </div>
         <p class="text-[11px] text-slate-400">Dica de produção: restrinja a API Key Web por HTTP Referrer (<code class="text-slate-200">https://canilsistema1.web.app/*</code>) no Google Cloud Console.</p>
       </div>

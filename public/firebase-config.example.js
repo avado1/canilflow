@@ -5,6 +5,8 @@ self.CANILFLOW_FIREBASE_CONFIG = {
   databaseId: "(default)",
   // Opcional (recomendado em produção): Site Key do reCAPTCHA Enterprise para Firebase App Check
   appCheckSiteKey: "",
+  // Opcional (para Push em segundo plano): Par de Chaves Web Push (VAPID Key) do Cloud Messaging
+  vapidKey: "",
   firebaseConfig: {
     apiKey: "SUA_FIREBASE_API_KEY",
     authDomain: "SEU_PROJETO.firebaseapp.com",

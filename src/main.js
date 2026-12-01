@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { AppState } from './state/appState.js';
-import { NotificationService } from './services/utils.js';
+import { registerDeviceForPush } from './services/push.js';
+import { initSignaturePad, clearSignaturePad } from './services/signature.js';
 import { analyzeVaccineCardWithAI, refreshPreCheckinVaccineAlerts } from './services/vaccineAI.js';
 import { saveKennelSettings } from './services/capacity.js';
 import {
@@ -17,6 +18,7 @@ import {
   submitBooking,
   cancelTutorBooking,
   setStaffBookingFilter,
+  setSearchBookings,
   staffConfirmBooking,
   staffRejectBooking,
   staffConvertBookingToPreCheckin
@@ -26,13 +28,18 @@ import {
   confirmDogArrival,
   openStaffCheckoutModal,
   recalcCheckoutTotal,
+  refreshCheckoutPixPreview,
+  copyCheckoutPix,
   confirmDogCheckout,
+  toggleCheckoutPaymentStatus,
+  setSearchCheckouts,
   printCheckoutReceipt
 } from './modules/staffCheckins.js';
 import {
   startTasksListener,
   switchMainTab,
   setTaskFilter,
+  nudgeEmployee,
   openSecurityModal,
   openCompleteTaskModal,
   handleProofPhotoPreview,
@@ -49,12 +56,17 @@ import {
   submitGuestForm,
   submitCategoryTask,
   submitTeamMember,
+  resetTeamMemberPasswordUI,
   deleteTeamMember,
+  setSearchGuests,
   openPetSafetyModal,
   openRejectModal,
   submitPhotoRejection,
   openNewTaskModal,
   submitNewTask,
+  setFinanceMonthFilter,
+  submitExpense,
+  deleteExpense,
   handleExportFinancialCSV,
   handleExportFinancialPDF
 } from './modules/operations.js';
@@ -70,7 +82,6 @@ import {
   initAuthObserver
 } from './modules/auth.js';
 
-// Tema Claro/Escuro
 function syncThemeIcons() {
   const isLight = document.documentElement.classList.contains('light-mode');
   document.querySelectorAll('.theme-toggle-icon').forEach(icon => {
@@ -101,6 +112,7 @@ function toggleAdminLogin() {
 
 function openPreCheckinModal() {
   document.getElementById('modalPreCheckin')?.classList.remove('hidden');
+  setTimeout(() => initSignaturePad('preSignatureCanvas'), 40);
 }
 
 function closeModal(id) {
@@ -118,12 +130,9 @@ function forceSync() {
 }
 
 async function requestPhoneNotifications() {
-  if (!('Notification' in window)) return;
-  try { await Notification.requestPermission(); } catch (_) {}
-  NotificationService.updateButtonUI();
+  await registerDeviceForPush(false);
 }
 
-// Exposição controlada dos handlers usados pelos eventos declarativos do HTML
 Object.assign(window, {
   toggleTheme,
   toggleAdminLogin,
@@ -132,9 +141,11 @@ Object.assign(window, {
   openPhotoLightbox,
   forceSync,
   requestPhoneNotifications,
+  clearSignaturePad,
   openSecurityModal,
   switchMainTab,
   setTaskFilter,
+  nudgeEmployee,
   handleLoginSubmit,
   handleLogout,
   maskPhoneBR,
@@ -157,6 +168,7 @@ Object.assign(window, {
   submitBooking,
   cancelTutorBooking,
   setStaffBookingFilter,
+  setSearchBookings,
   staffConfirmBooking,
   staffRejectBooking,
   staffConvertBookingToPreCheckin,
@@ -164,7 +176,11 @@ Object.assign(window, {
   confirmDogArrival,
   openStaffCheckoutModal,
   recalcCheckoutTotal,
+  refreshCheckoutPixPreview,
+  copyCheckoutPix,
   confirmDogCheckout,
+  toggleCheckoutPaymentStatus,
+  setSearchCheckouts,
   printCheckoutReceipt,
   openCompleteTaskModal,
   handleProofPhotoPreview,
@@ -181,12 +197,17 @@ Object.assign(window, {
   submitGuestForm,
   submitCategoryTask,
   submitTeamMember,
+  resetTeamMemberPasswordUI,
   deleteTeamMember,
+  setSearchGuests,
   openPetSafetyModal,
   openRejectModal,
   submitPhotoRejection,
   openNewTaskModal,
   submitNewTask,
+  setFinanceMonthFilter,
+  submitExpense,
+  deleteExpense,
   handleExportFinancialCSV,
   handleExportFinancialPDF
 });

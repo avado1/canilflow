@@ -1,6 +1,7 @@
 import {
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
+  signInAnonymously,
   RecaptchaVerifier,
   signOut,
   onAuthStateChanged
@@ -9,6 +10,9 @@ import { collection, doc, getDocs, setDoc, addDoc, onSnapshot, query, where } fr
 import { auth, db, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
 import { normalizePhoneE164, NotificationService, ImageService } from '../services/utils.js';
+import { showToast } from '../services/toast.js';
+import { registerDeviceForPush } from '../services/push.js';
+import { hasSignatureDrawn, getSignatureBlob, clearSignaturePad } from '../services/signature.js';
 import { setAiVaccineStatus, refreshPreCheckinVaccineAlerts } from '../services/vaccineAI.js';
 import { startKennelCapacityListeners, renderStaffOccupancyWidget } from '../services/capacity.js';
 import { startPreCheckinStaffListeners, renderTutorPets } from './staffCheckins.js';
@@ -19,7 +23,8 @@ import {
   populateTaskAssigneeSelect,
   renderAllOperations,
   renderFinanceTab,
-  ensureAuditListenerIfBoss
+  ensureAuditListenerIfBoss,
+  ensureExpensesListenerIfBoss
 } from './operations.js';
 
 export function startStaffRealtimeListeners() {
@@ -52,6 +57,7 @@ export function startStaffRealtimeListeners() {
     })
   );
   ensureAuditListenerIfBoss();
+  ensureExpensesListenerIfBoss();
 }
 
 export function startTutorRealtimeListeners(phone) {
@@ -80,6 +86,7 @@ export function enterAuthenticatedApp() {
   NotificationService.updateButtonUI();
   applyRoleUI();
   startStaffRealtimeListeners();
+  registerDeviceForPush(true);
 }
 
 export function enterTutorPortal(phone) {
@@ -92,7 +99,9 @@ export function enterTutorPortal(phone) {
   document.getElementById('headerTutorControls')?.classList.remove('hidden');
   const phoneEl = document.getElementById('headerTutorPhone');
   if (phoneEl) phoneEl.textContent = phone || '--';
+  NotificationService.updateButtonUI();
   startTutorRealtimeListeners(phone);
+  registerDeviceForPush(true);
 }
 
 export async function handleLoginSubmit(event) {
@@ -100,13 +109,20 @@ export async function handleLoginSubmit(event) {
   const rawUser = document.getElementById('loginUsernameInput').value.trim().toLowerCase();
   const password = document.getElementById('loginPasswordInput').value.trim();
   const email = rawUser.includes('@') ? rawUser : `${rawUser}@canilflow.local`;
+  const errBox = document.getElementById('loginErrorBox');
+  if (errBox) errBox.classList.add('hidden');
+
   try {
     const cred = await signInWithEmailAndPassword(auth, email, password);
     const username = cred.user.email.split('@')[0];
     AppState.currentUser = { uid: cred.user.uid, username, email: cred.user.email, role: username.startsWith('adm') ? 'chefe' : 'funcionario' };
     enterAuthenticatedApp();
   } catch (_) {
-    alert('Erro no login: Verifique usuário e senha.');
+    if (errBox) {
+      errBox.textContent = 'Usuário ou senha incorretos.';
+      errBox.classList.remove('hidden');
+    }
+    showToast('Erro no login: verifique usuário e senha.', 'error');
   }
 }
 
@@ -235,7 +251,7 @@ export async function completeTutorRegistration(event) {
     const phone = (document.getElementById('regTutorPhone')?.value || '').trim() || AppState.tutorUser?.phoneNumber || '';
 
     if (!name) {
-      alert('Por favor, preencha o nome do responsável.');
+      showToast('Por favor, preencha o nome do responsável.', 'warning');
       return;
     }
 
@@ -248,10 +264,11 @@ export async function completeTutorRegistration(event) {
       createdAt: new Date().toISOString()
     });
 
+    showToast('Cadastro concluído com sucesso! Bem-vindo(a)!', 'success');
     enterTutorPortal(phone);
   } catch (error) {
     console.error('Erro ao criar cadastro:', error);
-    alert('Ocorreu um erro ao criar o seu cadastro. Tente novamente.');
+    showToast('Ocorreu um erro ao criar o seu cadastro. Tente novamente.', 'error');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Concluir Cadastro e Entrar'; }
   }
@@ -259,9 +276,17 @@ export async function completeTutorRegistration(event) {
 
 export async function submitPreCheckin(event) {
   event.preventDefault();
+  const contractAccepted = document.getElementById('preContractAccepted')?.checked;
+  if (!contractAccepted) {
+    showToast('É necessário aceitar o Termo de Hospedagem para prosseguir.', 'warning');
+    return;
+  }
+
   const btn = document.getElementById('btnSubmitPreCheckin') || event.target.querySelector('button[type="submit"]');
   const originalText = btn ? btn.innerHTML : 'Enviar Pré-Check-in';
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>A enviar...'; }
+
+  let usedAnonAuth = false;
 
   try {
     const petName = document.getElementById('prePetName').value.trim();
@@ -271,6 +296,12 @@ export async function submitPreCheckin(event) {
     const checkinDate = document.getElementById('preCheckinDate').value;
     const sociability = document.getElementById('preSociability').value;
     const careNotes = document.getElementById('preCareNotes').value.trim();
+    const emergencyContact = (document.getElementById('preEmergencyContact')?.value || '').trim();
+    const vetContact = (document.getElementById('preVetContact')?.value || '').trim();
+    const feedingTimes = (document.getElementById('preFeedingTimes')?.value || '').trim();
+    const feedingPortion = (document.getElementById('preFeedingPortion')?.value || '').trim();
+    const medicationNotes = (document.getElementById('preMedicationNotes')?.value || '').trim();
+    const medicationSchedule = (document.getElementById('preMedicationSchedule')?.value || '').trim();
 
     const vaccines = {
       v8: document.getElementById('manualV8Date')?.value || '',
@@ -280,16 +311,37 @@ export async function submitPreCheckin(event) {
       flea: document.getElementById('manualFleaDate')?.value || ''
     };
 
-    let coverPhotoUrl = '';
-    let vaccinePhotoUrl = '';
     const coverFile = document.getElementById('preCheckinCoverPhoto')?.files?.[0];
     const vaccineFile = document.getElementById('preCheckinVaccinePhoto')?.files?.[0];
+    const signedCanvas = hasSignatureDrawn();
 
-    try {
-      if (coverFile) coverPhotoUrl = await ImageService.uploadProof(coverFile, 'vaccines', `Capa • ${petName}`);
-      if (vaccineFile) vaccinePhotoUrl = await ImageService.uploadProof(vaccineFile, 'vaccines', `Vacinas • ${petName}`);
-    } catch (uploadErr) {
-      console.warn('[Storage] Upload opcional ignorado:', uploadErr.message);
+    let coverPhotoUrl = '';
+    let vaccinePhotoUrl = '';
+    let signaturePhotoUrl = '';
+
+    // Sessão anônima transitória e isolada por UID apenas para upload seguro no Storage (bloqueada de ler qualquer dado no Firestore/Storage)
+    let uploadUid = auth.currentUser?.uid || '';
+    if (!uploadUid && (coverFile || vaccineFile || signedCanvas)) {
+      try {
+        const anonCred = await signInAnonymously(auth);
+        uploadUid = anonCred.user.uid;
+        usedAnonAuth = true;
+      } catch (anonErr) {
+        console.warn('[Auth] Sign-in anônimo indisponível para upload público:', anonErr.code);
+      }
+    }
+
+    if (uploadUid) {
+      try {
+        if (coverFile) coverPhotoUrl = await ImageService.uploadProof(coverFile, `vaccines/${uploadUid}`, `Capa • ${petName}`);
+        if (vaccineFile) vaccinePhotoUrl = await ImageService.uploadProof(vaccineFile, `vaccines/${uploadUid}`, `Vacinas • ${petName}`);
+        if (signedCanvas) {
+          const sigBlob = await getSignatureBlob();
+          if (sigBlob) signaturePhotoUrl = await ImageService.uploadBlob(sigBlob, `signatures/${uploadUid}`, 'png', 'image/png');
+        }
+      } catch (uploadErr) {
+        console.warn('[Storage] Upload parcial ou ignorado:', uploadErr.message);
+      }
     }
 
     await addDoc(collection(db, ...DATA_PATH, 'pre_checkins'), {
@@ -301,8 +353,18 @@ export async function submitPreCheckin(event) {
       checkinDate,
       sociability,
       careNotes,
+      emergencyContact,
+      vetContact,
+      feedingTimes,
+      feedingPortion,
+      medicationNotes,
+      medicationSchedule,
+      contractAccepted: true,
+      contractAcceptedAt: new Date().toISOString(),
+      contractVersion: 'v1.0',
+      signaturePhotoUrl,
       vaccineCoverPhotoUrl: coverPhotoUrl,
-      vaccinePhotoUrl: vaccinePhotoUrl,
+      vaccinePhotoUrl,
       vaccines,
       status: 'pendente',
       lgpdConsent: true,
@@ -310,16 +372,20 @@ export async function submitPreCheckin(event) {
       tutorUid: AppState.tutorUser ? AppState.tutorUser.uid : null
     });
 
-    alert('Pré-Check-in enviado com sucesso! A nossa equipa fará a validação.');
+    showToast('Pré-Check-in e Termo enviados com sucesso! A nossa equipe fará a validação.', 'success');
     event.target.reset();
+    clearSignaturePad();
     setAiVaccineStatus(null);
     refreshPreCheckinVaccineAlerts();
     document.getElementById('btnRetryAiVaccine')?.classList.add('hidden');
     document.getElementById('modalPreCheckin')?.classList.add('hidden');
   } catch (error) {
     console.error('Erro ao enviar Pré-Check-in:', error);
-    alert('Ocorreu um erro ao enviar. Verifique a sua ligação e tente novamente.');
+    showToast('Ocorreu um erro ao enviar. Verifique a sua ligação e tente novamente.', 'error');
   } finally {
+    if (usedAnonAuth) {
+      await signOut(auth).catch(() => {});
+    }
     if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
   }
 }
@@ -331,11 +397,12 @@ export function initAuthObserver() {
   if (verifyFormEl) verifyFormEl.addEventListener('submit', verifyTutorSmsCode);
 
   onAuthStateChanged(auth, (user) => {
-    if (user?.email && !AppState.currentUser) {
+    if (!user || user.isAnonymous) return;
+    if (user.email && !AppState.currentUser) {
       const username = user.email.split('@')[0];
       AppState.currentUser = { uid: user.uid, username, email: user.email, role: username.startsWith('adm') ? 'chefe' : 'funcionario' };
       enterAuthenticatedApp();
-    } else if (user?.phoneNumber && !AppState.tutorUser && !AppState.currentUser) {
+    } else if (user.phoneNumber && !AppState.tutorUser && !AppState.currentUser) {
       AppState.tutorUser = { uid: user.uid, phoneNumber: user.phoneNumber };
       enterTutorPortal(user.phoneNumber);
     }

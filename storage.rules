@@ -8,7 +8,18 @@ service firebase.storage {
     function isStaff() {
       return isSignedIn()
              && request.auth.token.email != null
-             && request.auth.token.email.matches('.*@canilflow\\.local$');
+             && request.auth.token.email.matches('.+@canilflow\\.local$');
+    }
+
+    // Tutor verificado via SMS (bloqueia usuários anônimos de ler arquivos privados!)
+    function isVerifiedTutor() {
+      return isSignedIn()
+             && request.auth.token.phone_number != null
+             && request.auth.token.phone_number.size() > 0;
+    }
+
+    function isVerifiedUser() {
+      return isStaff() || isVerifiedTutor();
     }
 
     function isAdmin() {
@@ -24,35 +35,51 @@ service firebase.storage {
              && request.resource.contentType.matches('image/.*');
     }
 
-    // Fotos internas de comprovação de tarefas da equipe (restrito à equipe)
+    // 1. Fotos internas de comprovação de tarefas (restrito à equipa)
     match /artifacts/{appId}/proofs/{fileName} {
       allow read: if isStaff();
       allow create: if isStaff() && isValidImage();
       allow update, delete: if isAdmin();
     }
 
-    // Fotos dos pertences registradas no check-in (equipe envia; equipe e tutores autenticados visualizam)
+    // 2. Fotos dos pertences registradas no check-in (equipa envia; apenas equipa e tutores verificados leem)
     match /artifacts/{appId}/belongings/{fileName} {
-      allow read: if isSignedIn();
+      allow read: if isVerifiedUser();
       allow create: if isStaff() && isValidImage();
       allow update, delete: if isAdmin();
     }
 
-    // Fotos do Diário do Pet (equipe publica; equipe e tutores autenticados visualizam na linha do tempo)
+    // 3. Fotos do Diário do Pet (equipa publica; apenas equipa e tutores verificados leem)
     match /artifacts/{appId}/diary/{fileName} {
-      allow read: if isSignedIn();
+      allow read: if isVerifiedUser();
       allow create: if isStaff() && isValidImage();
       allow update, delete: if isAdmin();
     }
 
-    // Fotos das carteirinhas de vacinação (pré-check-in e ficha de hóspedes)
-    match /artifacts/{appId}/vaccines/{fileName} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && isValidImage();
+    // 4. Carteirinhas de vacinação isoladas por UID (permite upload de visitante anônimo SEM expor leitura a terceiros!)
+    match /artifacts/{appId}/vaccines/{ownerUid}/{fileName} {
+      allow get: if isStaff() || (isSignedIn() && request.auth.uid == ownerUid);
+      allow list: if isStaff();
+      allow create: if isSignedIn() && request.auth.uid == ownerUid && isValidImage();
       allow update, delete: if isAdmin();
     }
 
-    // Bloqueio padrão para qualquer outro caminho
+    // Caminho legado de vacinas (leitura restrita à equipa; escrita apenas por equipa)
+    match /artifacts/{appId}/vaccines/{fileName} {
+      allow read: if isStaff();
+      allow create: if isStaff() && isValidImage();
+      allow update, delete: if isAdmin();
+    }
+
+    // 5. Assinaturas digitais de contrato de hospedagem (isoladas por UID; nunca públicas)
+    match /artifacts/{appId}/signatures/{ownerUid}/{fileName} {
+      allow get: if isStaff() || (isSignedIn() && request.auth.uid == ownerUid);
+      allow list: if isStaff();
+      allow create: if isSignedIn() && request.auth.uid == ownerUid && isValidImage();
+      allow update, delete: if isAdmin();
+    }
+
+    // Bloqueio padrão total
     match /{allPaths=**} {
       allow read, write: if false;
     }

@@ -66,6 +66,9 @@ const bossContext = () =>
 
 const anonVisitor = () => testEnv.unauthenticatedContext();
 
+// Sessão Firebase Auth Anônima (sem phone_number e sem email @canilflow.local)
+const anonAuthContext = () => testEnv.authenticatedContext('anon-upload-uid', {});
+
 // =============================================================================
 // 1. ISOLAMENTO DE PII EM `clients`
 // =============================================================================
@@ -365,4 +368,120 @@ test('Funcionário comum só pode concluir tarefa, não pode deletar ou alterar 
     })
   );
   assert.ok(true);
+});
+
+// =============================================================================
+// 5. BLINDAGEM CONTRA SESSÕES ANÔNIMAS (ZERO LEITURA DE DADOS PRIVADOS)
+// =============================================================================
+test('Usuário anônimo NÃO pode ler settings/Pix, occupancy, clients, agendamentos nem escrever audit_logs', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), ...BASE, 'settings', 'kennel'), {
+      totalBoxes: 15,
+      dailyRate: 90,
+      pixKey: 'chave-pix-secreta@canil.com'
+    });
+    await setDoc(doc(ctx.firestore(), ...BASE, 'occupancy', '2026-12-20'), {
+      date: '2026-12-20',
+      count: 3,
+      updatedAt: serverTimestamp()
+    });
+    await setDoc(doc(ctx.firestore(), ...BASE, 'clients', 'anon-upload-uid'), {
+      respName: 'Alvo',
+      tutorName: 'Alvo',
+      tutorPhoneE164: '+5561999990001',
+      lgpdConsent: true
+    });
+  });
+
+  const dbAnonAuth = anonAuthContext().firestore();
+
+  // Anônimo NÃO pode ler settings (contém chave Pix), occupancy ou clients (mesmo com docId == uid)
+  await assertFails(getDoc(doc(dbAnonAuth, ...BASE, 'settings', 'kennel')));
+  await assertFails(getDoc(doc(dbAnonAuth, ...BASE, 'occupancy', '2026-12-20')));
+  await assertFails(getDoc(doc(dbAnonAuth, ...BASE, 'clients', 'anon-upload-uid')));
+
+  // Anônimo NÃO pode injetar audit_logs nem forjar tutorUid em pre_checkins
+  await assertFails(
+    addDoc(collection(dbAnonAuth, ...BASE, 'audit_logs'), {
+      action: 'SPAM',
+      details: 'Tentativa anônima',
+      actor: 'anon',
+      createdAt: serverTimestamp(),
+      timestampStr: '01/12/2026 12:00'
+    })
+  );
+  await assertFails(
+    addDoc(collection(dbAnonAuth, ...BASE, 'pre_checkins'), {
+      petName: 'Rex',
+      petBreed: 'SRD',
+      tutorName: 'Visitante',
+      tutorPhone: '(61) 98888-1111',
+      checkinDate: '2026-12-25',
+      status: 'pendente',
+      lgpdConsent: true,
+      tutorUid: 'anon-upload-uid'
+    })
+  );
+
+  // Anônimo PODE enviar pré-check-in pendente com tutorUid: null e contrato aceito (sem poder ler de volta)
+  await assertSucceeds(
+    addDoc(collection(dbAnonAuth, ...BASE, 'pre_checkins'), {
+      petName: 'Rex',
+      petBreed: 'SRD',
+      tutorName: 'Visitante',
+      tutorPhone: '(61) 98888-1111',
+      checkinDate: '2026-12-25',
+      emergencyContact: 'Ana (61) 99999-0000',
+      vetContact: 'Clínica Vet (61) 3333-4444',
+      feedingTimes: '08:00, 18:00',
+      feedingPortion: '150g Golden',
+      contractAccepted: true,
+      contractAcceptedAt: new Date().toISOString(),
+      contractVersion: 'v1.0',
+      signaturePhotoUrl: 'https://firebasestorage.googleapis.com/sig.png',
+      status: 'pendente',
+      lgpdConsent: true,
+      tutorUid: null
+    })
+  );
+});
+
+// =============================================================================
+// 6. FLUXO DE CAIXA / DESPESAS (`expenses` — ESTRITAMENTE CHEFE/ADM)
+// =============================================================================
+test('Coleção expenses (despesas) é estritamente restrita ao Chefe/ADM', async () => {
+  const dbBoss = bossContext().firestore();
+  const dbStaff = staffContext().firestore();
+  const dbTutor = tutorAContext().firestore();
+  const dbAnonAuth = anonAuthContext().firestore();
+
+  const expRef = doc(dbBoss, ...BASE, 'expenses', 'exp-1');
+  await assertSucceeds(
+    setDoc(expRef, {
+      description: 'Ração Super Premium 20kg',
+      category: 'Ração / Insumos',
+      amount: 320.5,
+      date: '2026-12-01',
+      notes: 'Fornecedor Pet',
+      createdBy: 'adm0000',
+      createdAt: serverTimestamp()
+    })
+  );
+
+  // Chefe lê e exclui
+  await assertSucceeds(getDoc(expRef));
+
+  // Funcionário, Tutor e Anônimo NÃO podem ler nem lançar despesas
+  await assertFails(getDoc(doc(dbStaff, ...BASE, 'expenses', 'exp-1')));
+  await assertFails(getDoc(doc(dbTutor, ...BASE, 'expenses', 'exp-1')));
+  await assertFails(getDoc(doc(dbAnonAuth, ...BASE, 'expenses', 'exp-1')));
+  await assertFails(
+    addDoc(collection(dbStaff, ...BASE, 'expenses'), {
+      description: 'Tentativa staff',
+      category: 'Outros',
+      amount: 50,
+      date: '2026-12-01',
+      createdBy: 'func01'
+    })
+  );
 });

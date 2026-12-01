@@ -2,6 +2,7 @@ import { collection, doc, addDoc, updateDoc, onSnapshot, query, where, serverTim
 import { db, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
 import { formatDateBR, formatBRL, getTodayISO, SecurityService } from '../services/utils.js';
+import { showToast, showConfirmModal, showPromptModal } from '../services/toast.js';
 import { checkDateRangeAvailability, adjustOccupancyForRange, renderStaffOccupancyWidget } from '../services/capacity.js';
 
 function getTutorAvailablePets() {
@@ -118,7 +119,7 @@ export function syncBookingMinCheckout() {
 export async function submitBooking(event) {
   event.preventDefault();
   if (!AppState.tutorUser) {
-    alert('Faça login via SMS para agendar uma hospedagem.');
+    showToast('Faça login via SMS para agendar uma hospedagem.', 'warning');
     return;
   }
 
@@ -130,14 +131,13 @@ export async function submitBooking(event) {
   const notes = (document.getElementById('bookingNotes')?.value || '').trim();
 
   if (!checkinDate || !checkoutDate || checkoutDate < checkinDate) {
-    alert('A data de saída deve ser igual ou posterior à data de entrada.');
+    showToast('A data de saída deve ser igual ou posterior à data de entrada.', 'warning');
     return;
   }
 
-  // Validação anti-overbooking
   const availability = checkDateRangeAvailability(checkinDate, checkoutDate);
   if (!availability.available) {
-    alert('Não há vagas disponíveis para uma ou mais datas selecionadas. Escolha outro período.');
+    showToast('Não há vagas disponíveis para uma ou mais datas selecionadas.', 'warning');
     return;
   }
 
@@ -154,7 +154,7 @@ export async function submitBooking(event) {
   }
 
   if (!petName) {
-    alert('Selecione ou informe o nome do cão.');
+    showToast('Selecione ou informe o nome do cão.', 'warning');
     return;
   }
 
@@ -190,12 +190,12 @@ export async function submitBooking(event) {
     await adjustOccupancyForRange(checkinDate, checkoutDate, 1);
 
     SecurityService.logAudit('AGENDAMENTO', `Nova reserva para ${petName} (${formatDateBR(checkinDate)} a ${formatDateBR(checkoutDate)})`);
-    alert(`Hospedagem agendada com sucesso para ${petName}!`);
+    showToast(`Hospedagem agendada com sucesso para ${petName}!`, 'success');
     event.target.reset();
     document.getElementById('modalScheduleBooking')?.classList.add('hidden');
   } catch (err) {
     console.error('[Agendamentos] Erro ao salvar:', err);
-    alert('Erro ao salvar agendamento: ' + err.message);
+    showToast('Erro ao salvar agendamento: ' + err.message, 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -271,7 +271,13 @@ export function startTutorBookingsListener() {
 }
 
 export async function cancelTutorBooking(bookingId) {
-  if (!confirm('Deseja cancelar esta reserva futura?')) return;
+  const ok = await showConfirmModal({
+    title: 'Cancelar Reserva',
+    message: 'Deseja cancelar esta reserva futura e liberar a vaga no calendário?',
+    confirmLabel: 'Sim, cancelar'
+  });
+  if (!ok) return;
+
   const booking = AppState.tutorBookings.find(b => b.id === bookingId);
   try {
     await updateDoc(doc(db, ...DATA_PATH, 'agendamentos', bookingId), {
@@ -281,14 +287,12 @@ export async function cancelTutorBooking(bookingId) {
     if (booking?.checkinDate && booking?.checkoutDate) {
       await adjustOccupancyForRange(booking.checkinDate, booking.checkoutDate, -1);
     }
+    showToast('Reserva cancelada com sucesso.', 'info');
   } catch (err) {
-    alert('Erro ao cancelar reserva: ' + err.message);
+    showToast('Erro ao cancelar reserva: ' + err.message, 'error');
   }
 }
 
-// =============================================================================
-// ITEM 1: ABA "RESERVAS" NA ÁREA DA EQUIPA (CONFIRMAR / RECUSAR / CONVERTER)
-// =============================================================================
 export function startStaffBookingsListener() {
   const agendamentosRef = collection(db, ...DATA_PATH, 'agendamentos');
   const unsub = onSnapshot(agendamentosRef, (snapshot) => {
@@ -321,6 +325,11 @@ export function setStaffBookingFilter(filter) {
   renderStaffBookingsTab();
 }
 
+export function setSearchBookings(value) {
+  AppState.searchBookings = String(value || '').trim().toLowerCase();
+  renderStaffBookingsTab();
+}
+
 export function renderStaffBookingsTab() {
   const container = document.getElementById('staffBookingsGridContainer');
   if (!container) return;
@@ -328,6 +337,15 @@ export function renderStaffBookingsTab() {
   let list = [...(AppState.staffBookings || [])];
   if (AppState.staffBookingFilter !== 'all') {
     list = list.filter(b => b.status === AppState.staffBookingFilter);
+  }
+  if (AppState.searchBookings) {
+    const q = AppState.searchBookings;
+    list = list.filter(b =>
+      (b.petName || '').toLowerCase().includes(q) ||
+      (b.tutorName || '').toLowerCase().includes(q) ||
+      (b.tutorPhoneE164 || '').toLowerCase().includes(q) ||
+      (b.notes || '').toLowerCase().includes(q)
+    );
   }
 
   if (list.length === 0) {
@@ -389,28 +407,36 @@ export async function staffConfirmBooking(bookingId) {
       confirmedAt: new Date().toISOString()
     });
     SecurityService.logAudit('RESERVA CONFIRMADA', `Reserva de ${b.petName} (${formatDateBR(b.checkinDate)}) confirmada.`);
+    showToast(`Reserva de ${b.petName} confirmada!`, 'success');
   } catch (err) {
-    alert('Erro ao confirmar reserva: ' + err.message);
+    showToast('Erro ao confirmar reserva: ' + err.message, 'error');
   }
 }
 
 export async function staffRejectBooking(bookingId) {
   const b = AppState.staffBookings.find(x => x.id === bookingId);
   if (!b) return;
-  const reason = prompt('Motivo da recusa/cancelamento pela receção:', 'Sem disponibilidade para o porte/data.');
+  const reason = await showPromptModal({
+    title: 'Recusar Reserva',
+    message: `Informe o motivo da recusa/cancelamento para ${b.petName}:`,
+    defaultValue: 'Sem disponibilidade para o porte/data.',
+    confirmLabel: 'Confirmar Recusa'
+  });
   if (reason === null) return;
+
   try {
     await updateDoc(doc(db, ...DATA_PATH, 'agendamentos', bookingId), {
       status: 'recusado',
-      rejectReason: reason.trim() || 'Recusada pela equipe',
+      rejectReason: reason || 'Recusada pela equipe',
       cancelledAt: new Date().toISOString()
     });
     if (b.checkinDate && b.checkoutDate && (b.status === 'agendado' || b.status === 'confirmado')) {
       await adjustOccupancyForRange(b.checkinDate, b.checkoutDate, -1);
     }
-    SecurityService.logAudit('RESERVA RECUSADA', `Reserva de ${b.petName} recusada: ${reason.trim()}`);
+    SecurityService.logAudit('RESERVA RECUSADA', `Reserva de ${b.petName} recusada: ${reason}`);
+    showToast(`Reserva de ${b.petName} recusada.`, 'info');
   } catch (err) {
-    alert('Erro ao recusar reserva: ' + err.message);
+    showToast('Erro ao recusar reserva: ' + err.message, 'error');
   }
 }
 
@@ -441,8 +467,8 @@ export async function staffConvertBookingToPreCheckin(bookingId) {
     });
 
     SecurityService.logAudit('RESERVA -> CHECK-IN', `Reserva de ${b.petName} enviada para Chegadas Pendentes.`);
-    alert(`${b.petName} foi enviado para "Chegadas Pendentes" para registro da foto dos pertences e entrada!`);
+    showToast(`${b.petName} enviado para "Chegadas Pendentes" para registro da foto dos pertences!`, 'success');
   } catch (err) {
-    alert('Erro ao converter reserva: ' + err.message);
+    showToast('Erro ao converter reserva: ' + err.message, 'error');
   }
 }

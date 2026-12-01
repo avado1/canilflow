@@ -95,26 +95,30 @@ export const SLAService = {
 
 export const NotificationService = {
   updateButtonUI() {
-    const btn = document.getElementById('btnNotifyPermission');
-    const label = document.getElementById('notifyBtnLabel');
-    if (!btn || !label) return;
+    const pairs = [
+      { btn: document.getElementById('btnNotifyPermission'), label: document.getElementById('notifyBtnLabel') },
+      { btn: document.getElementById('btnTutorNotifyPermission'), label: document.getElementById('tutorNotifyBtnLabel') }
+    ];
 
-    if (!('Notification' in window)) {
-      btn.classList.add('hidden');
-      return;
-    }
+    pairs.forEach(({ btn, label }) => {
+      if (!btn || !label) return;
+      if (!('Notification' in window)) {
+        btn.classList.add('hidden');
+        return;
+      }
 
-    const baseClasses = 'px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer';
-    if (Notification.permission === 'granted') {
-      btn.className = `${baseClasses} text-emerald-500`;
-      label.textContent = 'Alertas Ativos';
-    } else if (Notification.permission === 'denied') {
-      btn.className = `${baseClasses} text-rose-500`;
-      label.textContent = 'Alertas Bloq.';
-    } else {
-      btn.className = `${baseClasses} text-amber-500`;
-      label.textContent = 'Ativar Alertas';
-    }
+      const baseClasses = 'px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer';
+      if (Notification.permission === 'granted') {
+        btn.className = `${baseClasses} text-emerald-500`;
+        label.textContent = 'Alertas Ativos';
+      } else if (Notification.permission === 'denied') {
+        btn.className = `${baseClasses} text-rose-500`;
+        label.textContent = 'Alertas Bloq.';
+      } else {
+        btn.className = `${baseClasses} text-amber-500`;
+        label.textContent = 'Ativar Alertas';
+      }
+    });
   }
 };
 
@@ -153,7 +157,12 @@ export const ImageService = {
   async uploadProof(file, folder, label) {
     const { blob } = await this.compressAndStamp(file, label);
     const refObj = ref(storage, `artifacts/${APP_CONFIG.appId}/${folder}/${Date.now()}.jpg`);
-    await uploadBytes(refObj, blob);
+    await uploadBytes(refObj, blob, { contentType: 'image/jpeg' });
+    return await getDownloadURL(refObj);
+  },
+  async uploadBlob(blob, folder, ext = 'png', contentType = 'image/png') {
+    const refObj = ref(storage, `artifacts/${APP_CONFIG.appId}/${folder}/${Date.now()}.${ext}`);
+    await uploadBytes(refObj, blob, { contentType });
     return await getDownloadURL(refObj);
   }
 };
@@ -243,28 +252,26 @@ export function renderVaccineBadgesHTML(vaccines = {}, referenceDateISO = '') {
 }
 
 // =============================================================================
-// ITEM 3 & ITEM 10: COMPROVANTE WHATSAPP + EXPORTAÇÃO CSV / PDF
+// ITEM 3 & ITEM 10: COMPROVANTE WHATSAPP + PIX + EXPORTAÇÃO CSV / PDF
 // =============================================================================
-export function buildCheckoutWhatsAppUrl(dog) {
+export function buildCheckoutWhatsAppUrl(dog, pixPayload = '') {
   const digits = (dog.tutorPhoneE164 || dog.tutorPhone || '').replace(/\D/g, '');
   const fullDigits = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
   const checkinStr = formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate);
   const checkoutStr = dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO);
   const stayLine = dog.stayTotal ? `\n💰 *Total da Estadia:* ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diária(s) • ${dog.paymentStatus || 'Pendente'})` : '';
+  const pixLine = pixPayload && dog.paymentStatus !== 'Pago' ? `\n\n📲 *Pix Copia e Cola:*\n${pixPayload}` : '';
   const notesLine = dog.checkoutNotes ? `\n📝 *Observações:* ${dog.checkoutNotes}` : '';
 
-  const text = `🐾 *CanilFlow — Comprovante de Check-out*\n\nOlá, ${dog.tutorName || 'Tutor'}!\nConfirmamos a saída de *${dog.petName || 'seu pet'}*.\n\n📥 *Entrada:* ${checkinStr}\n📤 *Saída:* ${checkoutStr}\n🎒 *Pertences:* Devolução conferida e confirmada ✅${stayLine}${notesLine}\n\nObrigado pela confiança! Esperamos revê-los em breve 🐶💚`;
+  const text = `🐾 *CanilFlow — Comprovante de Check-out*\n\nOlá, ${dog.tutorName || 'Tutor'}!\nConfirmamos a saída de *${dog.petName || 'seu pet'}*.\n\n📥 *Entrada:* ${checkinStr}\n📤 *Saída:* ${checkoutStr}\n🎒 *Pertences:* Devolução conferida e confirmada ✅${stayLine}${notesLine}${pixLine}\n\nObrigado pela confiança! Esperamos revê-los em breve 🐶💚`;
   return `https://wa.me/${fullDigits}?text=${encodeURIComponent(text)}`;
 }
 
-export function openCheckoutReceiptPDF(dog) {
+export function openCheckoutReceiptPDF(dog, pixPayload = '', pixQrDataUrl = '') {
   const checkinStr = formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate);
   const checkoutStr = dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO);
-  const w = window.open('', '_blank', 'width=760,height=900');
-  if (!w) {
-    alert('Permita pop-ups para gerar o comprovante em PDF.');
-    return;
-  }
+  const w = window.open('', '_blank', 'width=760,height=920');
+  if (!w) return false;
   w.document.write(`<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8" /><title>Comprovante de Check-out • ${SecurityService.escapeHTML(dog.petName)}</title>
 <style>
@@ -273,11 +280,13 @@ export function openCheckoutReceiptPDF(dog) {
   .brand { font-size: 22px; font-weight: 800; color: #065f46; }
   .badge { background: #d1fae5; color: #065f46; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
-  .box { border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; background: #f8fafc; }
+  .box { border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; background: #f8fafc; margin-bottom: 14px; }
   .label { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; }
   .val { font-size: 15px; font-weight: 700; margin-top: 2px; }
-  .photo { max-width: 100%; max-height: 260px; border-radius: 12px; border: 1px solid #cbd5e1; margin-top: 10px; }
-  .footer { margin-top: 32px; border-top: 1px dashed #94a3b8; padding-top: 14px; font-size: 12px; color: #475569; display: flex; justify-content: space-between; }
+  .photo { max-width: 100%; max-height: 220px; border-radius: 12px; border: 1px solid #cbd5e1; margin-top: 10px; }
+  .pix-box { display: flex; gap: 16px; align-items: center; }
+  .pix-code { font-family: monospace; font-size: 10px; word-break: break-all; background: #fff; border: 1px solid #cbd5e1; padding: 8px; border-radius: 8px; }
+  .footer { margin-top: 24px; border-top: 1px dashed #94a3b8; padding-top: 14px; font-size: 12px; color: #475569; display: flex; justify-content: space-between; align-items: center; }
   @media print { .no-print { display: none; } }
 </style></head><body>
   <div class="header">
@@ -285,13 +294,25 @@ export function openCheckoutReceiptPDF(dog) {
     <span class="badge">Check-out Concluído</span>
   </div>
   <div class="grid">
-    <div class="box"><div class="label">Pet</div><div class="val">${SecurityService.escapeHTML(dog.petName)} (${SecurityService.escapeHTML(dog.petBreed || '-')})</div></div>
-    <div class="box"><div class="label">Responsável</div><div class="val">${SecurityService.escapeHTML(dog.tutorName)} • ${SecurityService.escapeHTML(dog.tutorPhone || '-')}</div></div>
-    <div class="box"><div class="label">Entrada (Check-in)</div><div class="val">${SecurityService.escapeHTML(checkinStr)}</div></div>
-    <div class="box"><div class="label">Saída (Check-out)</div><div class="val">${SecurityService.escapeHTML(checkoutStr)}</div></div>
-    <div class="box"><div class="label">Box / Canil</div><div class="val">${SecurityService.escapeHTML(dog.canil || 'Padrão')}</div></div>
-    <div class="box"><div class="label">Resumo Financeiro</div><div class="val">${dog.stayTotal ? `${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diárias • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})` : 'Incluso em pacote / Não informado'}</div></div>
+    <div class="box" style="margin:0"><div class="label">Pet</div><div class="val">${SecurityService.escapeHTML(dog.petName)} (${SecurityService.escapeHTML(dog.petBreed || '-')})</div></div>
+    <div class="box" style="margin:0"><div class="label">Responsável</div><div class="val">${SecurityService.escapeHTML(dog.tutorName)} • ${SecurityService.escapeHTML(dog.tutorPhone || '-')}</div></div>
+    <div class="box" style="margin:0"><div class="label">Entrada (Check-in)</div><div class="val">${SecurityService.escapeHTML(checkinStr)}</div></div>
+    <div class="box" style="margin:0"><div class="label">Saída (Check-out)</div><div class="val">${SecurityService.escapeHTML(checkoutStr)}</div></div>
+    <div class="box" style="margin:0"><div class="label">Box / Canil</div><div class="val">${SecurityService.escapeHTML(dog.canil || 'Padrão')}</div></div>
+    <div class="box" style="margin:0"><div class="label">Resumo Financeiro</div><div class="val">${dog.stayTotal ? `${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diárias • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})` : 'Incluso em pacote / Não informado'}</div></div>
   </div>
+  ${pixPayload && dog.paymentStatus !== 'Pago' ? `
+    <div class="box">
+      <div class="label">Pagamento via Pix</div>
+      <div class="pix-box" style="margin-top:8px;">
+        ${pixQrDataUrl ? `<img src="${pixQrDataUrl}" style="width:128px;height:128px;border:1px solid #cbd5e1;border-radius:8px;" alt="QR Pix" />` : ''}
+        <div style="flex:1;">
+          <div style="font-size:12px;margin-bottom:6px;">Escaneie o QR Code ou utilize o <strong>Pix Copia e Cola</strong> abaixo:</div>
+          <div class="pix-code">${SecurityService.escapeHTML(pixPayload)}</div>
+        </div>
+      </div>
+    </div>
+  ` : ''}
   <div class="box">
     <div class="label">Conferência de Pertences</div>
     <div style="font-size:13px;margin-top:4px;">✅ Devolução integral confirmada pela receção (${SecurityService.escapeHTML(dog.checkoutCompletedBy || 'Equipe')}).</div>
@@ -304,17 +325,23 @@ export function openCheckoutReceiptPDF(dog) {
   </div>
 </body></html>`);
   w.document.close();
+  return true;
 }
 
-export function exportFinancialCSV(rows, filename = 'relatorio-financeiro-canilflow.csv') {
-  const headers = ['Origem', 'Pet', 'Responsavel', 'Descricao', 'Diarias', 'Valor_BRL', 'Status', 'Data'];
+export function exportFinancialCSV(revenueRows, expenseRows = [], filename = 'relatorio-financeiro-canilflow.csv') {
+  const headers = ['Tipo', 'Origem_Categoria', 'Pet_Item', 'Responsavel', 'Descricao', 'Diarias', 'Valor_BRL', 'Status', 'Data'];
   const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [
     headers.join(';'),
-    ...rows.map(r => [
-      r.source, r.petName, r.tutorName, r.description, r.nights,
+    ...revenueRows.map(r => [
+      'Entrada', r.source, r.petName, r.tutorName, r.description, r.nights,
       Number(r.amount || 0).toFixed(2).replace('.', ','),
       r.status, r.dateStr
+    ].map(csvCell).join(';')),
+    ...expenseRows.map(e => [
+      'Saida', e.category, e.description, e.createdBy || '-', e.notes || '-', '-',
+      (-Math.abs(Number(e.amount || 0))).toFixed(2).replace('.', ','),
+      'Pago', formatDateBR(e.date)
     ].map(csvCell).join(';'))
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -328,39 +355,39 @@ export function exportFinancialCSV(rows, filename = 'relatorio-financeiro-canilf
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function openFinancialReportPDF(rows, summary) {
-  const w = window.open('', '_blank', 'width=900,height=900');
-  if (!w) {
-    alert('Permita pop-ups para gerar o relatório financeiro em PDF.');
-    return;
-  }
+export function openFinancialReportPDF(revenueRows, expenseRows = [], summary = {}) {
+  const w = window.open('', '_blank', 'width=940,height=920');
+  if (!w) return false;
   w.document.write(`<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8" /><title>Relatório Financeiro • CanilFlow</title>
+<html lang="pt-BR"><head><meta charset="UTF-8" /><title>Fluxo de Caixa • CanilFlow</title>
 <style>
   body { font-family: Inter, Arial, sans-serif; color: #0f172a; margin: 32px; }
   h1 { color: #065f46; margin: 0 0 4px; font-size: 22px; }
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0 24px; }
+  h2 { font-size: 15px; margin: 24px 0 10px; color: #1e293b; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 24px; }
   .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #f8fafc; }
-  .card small { font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700; }
-  .card strong { display: block; font-size: 20px; margin-top: 4px; }
+  .card small { font-size: 10px; color: #64748b; text-transform: uppercase; font-weight: 700; }
+  .card strong { display: block; font-size: 18px; margin-top: 4px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; }
   th { background: #f1f5f9; font-weight: 700; }
   @media print { .no-print { display: none; } }
 </style></head><body>
   <div style="display:flex;justify-content:space-between;align-items:center;">
-    <div><h1>🐾 CanilFlow — Relatório Financeiro</h1><small style="color:#64748b;">Gerado em ${new Date().toLocaleString('pt-BR')}</small></div>
+    <div><h1>🐾 CanilFlow — Fluxo de Caixa &amp; Relatório Financeiro</h1><small style="color:#64748b;">Período: ${SecurityService.escapeHTML(summary.periodLabel || 'Todos')} • Gerado em ${new Date().toLocaleString('pt-BR')}</small></div>
     <button class="no-print" onclick="window.print()" style="padding:8px 16px;background:#4f46e5;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer;">Imprimir / Salvar PDF</button>
   </div>
   <div class="cards">
-    <div class="card"><small>Receita Confirmada (Pagos)</small><strong style="color:#059669;">${formatBRL(summary.paidTotal)}</strong></div>
+    <div class="card"><small>Entradas Confirmadas</small><strong style="color:#059669;">${formatBRL(summary.paidTotal)}</strong></div>
     <div class="card"><small>A Receber (Pendentes)</small><strong style="color:#d97706;">${formatBRL(summary.pendingTotal)}</strong></div>
-    <div class="card"><small>Total Lançamentos</small><strong>${rows.length}</strong></div>
+    <div class="card"><small>Despesas (Saídas)</small><strong style="color:#dc2626;">${formatBRL(summary.expensesTotal)}</strong></div>
+    <div class="card"><small>Saldo Líquido</small><strong style="color:${(summary.netBalance || 0) >= 0 ? '#059669' : '#dc2626'};">${formatBRL(summary.netBalance)}</strong></div>
   </div>
+  <h2>Entradas (Pacotes &amp; Diárias)</h2>
   <table>
     <thead><tr><th>Origem</th><th>Pet</th><th>Responsável</th><th>Descrição</th><th>Diárias</th><th>Valor</th><th>Status</th><th>Data</th></tr></thead>
     <tbody>
-      ${rows.map(r => `<tr>
+      ${revenueRows.length ? revenueRows.map(r => `<tr>
         <td>${SecurityService.escapeHTML(r.source)}</td>
         <td><strong>${SecurityService.escapeHTML(r.petName)}</strong></td>
         <td>${SecurityService.escapeHTML(r.tutorName)}</td>
@@ -369,9 +396,23 @@ export function openFinancialReportPDF(rows, summary) {
         <td><strong>${formatBRL(r.amount)}</strong></td>
         <td>${SecurityService.escapeHTML(r.status)}</td>
         <td>${SecurityService.escapeHTML(r.dateStr)}</td>
-      </tr>`).join('')}
+      </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:#64748b;">Nenhuma entrada no período.</td></tr>'}
+    </tbody>
+  </table>
+  <h2>Saídas (Despesas Operacionais)</h2>
+  <table>
+    <thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Observações</th><th>Valor</th></tr></thead>
+    <tbody>
+      ${expenseRows.length ? expenseRows.map(e => `<tr>
+        <td>${SecurityService.escapeHTML(formatDateBR(e.date))}</td>
+        <td>${SecurityService.escapeHTML(e.category)}</td>
+        <td><strong>${SecurityService.escapeHTML(e.description)}</strong></td>
+        <td>${SecurityService.escapeHTML(e.notes || '-')}</td>
+        <td style="color:#dc2626;"><strong>- ${formatBRL(e.amount)}</strong></td>
+      </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#64748b;">Nenhuma despesa lançada no período.</td></tr>'}
     </tbody>
   </table>
 </body></html>`);
   w.document.close();
+  return true;
 }
