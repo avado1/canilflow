@@ -4,10 +4,27 @@ Todas as mudanças relevantes deste projeto são documentadas neste arquivo, seg
 
 ## [Unreleased]
 
-- Recorrência diária automática de tarefas de alimentação/medicação via Cloud Scheduler.
-- Lançamento de serviços extras/adicionais no fechamento do check-out.
+- Histórico de estadias e download de recibos no Portal do Tutor.
+- Lembretes automáticos de vacinas vencendo para clientes recorrentes.
+- Login alternativo gratuito para tutores (Google / E-mail) reduzindo custo de SMS.
 - Pipeline CI/CD com GitHub Actions + Emulator de Firestore Security Rules.
 - Code-splitting no Vite para otimização do bundle inicial.
+
+---
+
+## [2.2.0] — 2026-12-02
+
+### Adicionado
+- **Checklist por Data & Recorrência Diária Automática:** Campo `taskDate` (`YYYY-MM-DD`) com filtro **Hoje / Ontem / Histórico**, Cloud Scheduler (`generateDailyRoutineTasksCron` às 06:00 BRT) e botão sob demanda (`generateTodayRoutineForAllActive`) com idempotência anti-duplicação.
+- **Gestão Completa de Pré-Check-in & Estadia Ativa:** Pré-visualização de fotos da carteirinha/capa/assinatura no card pendente, cancelamento com motivo (`status: 'cancelado'`), alerta de box ocupado no check-in e modal **Editar Estadia** para trocar box, prorrogar saída ou ajustar rotina.
+- **Serviços Extras, Descontos & Forma de Pagamento no Check-out:** Adição de itens extras (*Banho de Saída, Táxi Dog, Tosa Higiênica* ou customizado), campo de desconto, seleção de forma de pagamento (`Pix`, `Cartão Crédito`, `Cartão Débito`, `Dinheiro`, `Pacote`), detalhamento no WhatsApp/PDF e painel de **Conferência por Forma de Pagamento** no Financeiro.
+- **Check-in Rápido para Clientes Recorrentes:** Modal na recepção para puxar ficha/vacinas salvas em 1 clique e preenchimento automático no Portal do Tutor para pets já cadastrados.
+- **Persistência Offline-First (`persistentLocalCache`):** Cache local multi-aba no Firestore para resiliência em áreas com sinal fraco de internet.
+
+### Segurança & LGPD
+- **Conformidade LGPD (Art. 18):** Nova Cloud Function boss-only `manageClientLGPD` com portabilidade de dados em JSON (`export`) e anonimização irreversível de PII preservando integridade contábil (`anonymize`).
+- **HTTP Security Headers (`firebase.json`):** `Strict-Transport-Security` (HSTS), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` e `Content-Security-Policy` (`frame-ancestors 'none'`).
+- **Hardening das Regras & Client:** Removido `window.db` global em `src/config/firebase.js`, corrigido filtro mensal inicial do Financeiro, bloqueio estrito contra alteração de check-out já concluído/cancelado por não-administradores em `firestore.rules` e novos testes em `tests/firestore.rules.test.mjs`.
 
 ---
 

@@ -1,7 +1,7 @@
-# 🐾 CanilFlow v2.1 — Gestão, Auditoria, Fluxo de Caixa & Portal do Tutor
+# 🐾 CanilFlow v2.2 — Gestão, Auditoria, Fluxo de Caixa & Portal do Tutor
 
 ![Status](https://img.shields.io/badge/status-em%20evolu%C3%A7%C3%A3o%20cont%C3%ADnua-10b981?style=flat-square)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-2.1.0-6366f1?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.0-6366f1?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vite%20%7C%20Tailwind%20%7C%20Firebase%20%7C%20Gemini%20Vision-0f172a?style=flat-square)
 
 Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida com **Vite + Tailwind CSS compilado + Firebase + Cloud Functions Zero-Trust + Gemini Vision (Firebase AI Logic)** para gestão completa de hotéis e creches caninas.
@@ -139,10 +139,10 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
 
 ## 🗺️ Roadmap & Evolução Contínua
 
-Este projeto é mantido e evoluído continuamente com versionamento semântico. Próximos marcos planejados:
+Este projeto é mantido e evoluído continuamente com versionamento semântico.
 
-- [ ] **v2.2 — Operação Avançada:** Recorrência diária de tarefas via Cloud Scheduler, mapa visual de boxes, serviços extras no check-out e lembretes automáticos de vacinas.
-- [ ] **v2.3 — Mobile & Performance:** Modo Offline-First no Firestore, build nativo Capacitor Android e *code-splitting* no Vite.
+- [x] **v2.2 — Pronto para o Dia 1 & Segurança:** Checklist por data + Cloud Scheduler 06h, cancelar/ver fotos no Pré-Check-in, edição de estadia, Extras/Desconto/Forma de pagamento, Check-in Rápido, Persistência Offline-First, Headers HTTP e LGPD Art. 18.
+- [ ] **v2.3 — Portal do Tutor & Mobile:** Histórico/recibos no portal, lembretes de vacinas, login alternativo Google/E-mail, build nativo Capacitor Android e *code-splitting* no Vite.
 - [ ] **v3.0 — Escala & DevOps:** Pipeline CI/CD no GitHub Actions (com testes de Security Rules no Emulator), arquitetura Multi-Tenant (SaaS), resumo diário com Gemini e conciliação Pix via webhook.
 
 Acompanhe o detalhamento completo em **[ROADMAP.md](./ROADMAP.md)** e o histórico de versões em **[CHANGELOG.md](./CHANGELOG.md)**.

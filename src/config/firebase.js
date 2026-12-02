@@ -1,6 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getAI, GoogleAIBackend } from 'firebase/ai';
 import { getFunctions } from 'firebase/functions';
@@ -19,6 +24,7 @@ async function loadAppConfig() {
         appId: localCfg?.appId || 'canilsistema1',
         databaseId: localCfg?.databaseId || 'bancodedadoscanil1',
         appCheckSiteKey: localCfg?.appCheckSiteKey || '',
+        vapidKey: localCfg?.vapidKey || '',
         firebaseConfig: hostingConfig
       };
     }
@@ -29,7 +35,7 @@ async function loadAppConfig() {
 export const APP_CONFIG = await loadAppConfig();
 export const firebaseApp = initializeApp(APP_CONFIG.firebaseConfig);
 
-// Firebase App Check (protege Firebase AI Logic, Firestore e Storage em produção)
+// Firebase App Check (protege Firebase AI Logic, Firestore, Functions e Storage em produção)
 export let appCheckStatus = { enabled: false, mode: 'inactive' };
 const appCheckSiteKey = (APP_CONFIG.appCheckSiteKey || '').trim();
 if (appCheckSiteKey) {
@@ -50,11 +56,23 @@ if (appCheckSiteKey) {
 export const auth = getAuth(firebaseApp);
 auth.languageCode = 'pt-BR';
 
-export const db = getFirestore(firebaseApp, APP_CONFIG.databaseId);
+// Persistência Offline-First no Firestore (resiliência em áreas do canil com sinal fraco de Wi-Fi/4G)
+let firestoreInstance;
+export let offlinePersistenceEnabled = false;
+try {
+  firestoreInstance = initializeFirestore(
+    firebaseApp,
+    { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
+    APP_CONFIG.databaseId
+  );
+  offlinePersistenceEnabled = true;
+} catch (_) {
+  firestoreInstance = getFirestore(firebaseApp, APP_CONFIG.databaseId);
+}
+
+export const db = firestoreInstance;
 export const storage = getStorage(firebaseApp);
 export const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
 export const functions = getFunctions(firebaseApp, 'southamerica-east1');
 
 export const DATA_PATH = ['artifacts', APP_CONFIG.appId, 'public', 'data'];
-
-window.db = db;

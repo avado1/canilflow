@@ -252,24 +252,36 @@ export function renderVaccineBadgesHTML(vaccines = {}, referenceDateISO = '') {
 }
 
 // =============================================================================
-// ITEM 3 & ITEM 10: COMPROVANTE WHATSAPP + PIX + EXPORTAÇÃO CSV / PDF
+// ITEM 3 & ITEM 10: COMPROVANTE WHATSAPP + PIX + EXTRAS/DESCONTO + CSV / PDF
 // =============================================================================
 export function buildCheckoutWhatsAppUrl(dog, pixPayload = '') {
   const digits = (dog.tutorPhoneE164 || dog.tutorPhone || '').replace(/\D/g, '');
   const fullDigits = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
   const checkinStr = formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate);
   const checkoutStr = dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO);
-  const stayLine = dog.stayTotal ? `\n💰 *Total da Estadia:* ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diária(s) • ${dog.paymentStatus || 'Pendente'})` : '';
+  const methodTag = dog.paymentMethod ? ` • ${dog.paymentMethod}` : '';
+  const extras = Array.isArray(dog.extraServices) ? dog.extraServices : [];
+  const extrasLines = extras.length
+    ? `\n➕ *Serviços Extras:* ${extras.map(e => `${e.label} (${formatBRL(e.amount)})`).join(', ')}`
+    : '';
+  const discountLine = Number(dog.stayDiscount || 0) > 0
+    ? `\n🏷️ *Desconto:* - ${formatBRL(dog.stayDiscount)}`
+    : '';
+  const stayLine = dog.stayTotal !== undefined
+    ? `\n💰 *Total Final:* ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diária(s) • ${dog.paymentStatus || 'Pendente'}${methodTag})`
+    : '';
   const pixLine = pixPayload && dog.paymentStatus !== 'Pago' ? `\n\n📲 *Pix Copia e Cola:*\n${pixPayload}` : '';
   const notesLine = dog.checkoutNotes ? `\n📝 *Observações:* ${dog.checkoutNotes}` : '';
 
-  const text = `🐾 *CanilFlow — Comprovante de Check-out*\n\nOlá, ${dog.tutorName || 'Tutor'}!\nConfirmamos a saída de *${dog.petName || 'seu pet'}*.\n\n📥 *Entrada:* ${checkinStr}\n📤 *Saída:* ${checkoutStr}\n🎒 *Pertences:* Devolução conferida e confirmada ✅${stayLine}${notesLine}${pixLine}\n\nObrigado pela confiança! Esperamos revê-los em breve 🐶💚`;
+  const text = `🐾 *CanilFlow — Comprovante de Check-out*\n\nOlá, ${dog.tutorName || 'Tutor'}!\nConfirmamos a saída de *${dog.petName || 'seu pet'}*.\n\n📥 *Entrada:* ${checkinStr}\n📤 *Saída:* ${checkoutStr}\n🎒 *Pertences:* Devolução conferida e confirmada ✅${extrasLines}${discountLine}${stayLine}${notesLine}${pixLine}\n\nObrigado pela confiança! Esperamos revê-los em breve 🐶💚`;
   return `https://wa.me/${fullDigits}?text=${encodeURIComponent(text)}`;
 }
 
 export function openCheckoutReceiptPDF(dog, pixPayload = '', pixQrDataUrl = '') {
   const checkinStr = formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate);
   const checkoutStr = dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO);
+  const extras = Array.isArray(dog.extraServices) ? dog.extraServices : [];
+  const discount = Number(dog.stayDiscount || 0);
   const w = window.open('', '_blank', 'width=760,height=920');
   if (!w) return false;
   w.document.write(`<!DOCTYPE html>
@@ -286,6 +298,7 @@ export function openCheckoutReceiptPDF(dog, pixPayload = '', pixQrDataUrl = '') 
   .photo { max-width: 100%; max-height: 220px; border-radius: 12px; border: 1px solid #cbd5e1; margin-top: 10px; }
   .pix-box { display: flex; gap: 16px; align-items: center; }
   .pix-code { font-family: monospace; font-size: 10px; word-break: break-all; background: #fff; border: 1px solid #cbd5e1; padding: 8px; border-radius: 8px; }
+  .item-row { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px dashed #e2e8f0; }
   .footer { margin-top: 24px; border-top: 1px dashed #94a3b8; padding-top: 14px; font-size: 12px; color: #475569; display: flex; justify-content: space-between; align-items: center; }
   @media print { .no-print { display: none; } }
 </style></head><body>
@@ -299,7 +312,14 @@ export function openCheckoutReceiptPDF(dog, pixPayload = '', pixQrDataUrl = '') 
     <div class="box" style="margin:0"><div class="label">Entrada (Check-in)</div><div class="val">${SecurityService.escapeHTML(checkinStr)}</div></div>
     <div class="box" style="margin:0"><div class="label">Saída (Check-out)</div><div class="val">${SecurityService.escapeHTML(checkoutStr)}</div></div>
     <div class="box" style="margin:0"><div class="label">Box / Canil</div><div class="val">${SecurityService.escapeHTML(dog.canil || 'Padrão')}</div></div>
-    <div class="box" style="margin:0"><div class="label">Resumo Financeiro</div><div class="val">${dog.stayTotal ? `${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diárias • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})` : 'Incluso em pacote / Não informado'}</div></div>
+    <div class="box" style="margin:0"><div class="label">Total &amp; Pagamento</div><div class="val">${formatBRL(dog.stayTotal)} • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')}${dog.paymentMethod ? ` (${SecurityService.escapeHTML(dog.paymentMethod)})` : ''}</div></div>
+  </div>
+  <div class="box">
+    <div class="label" style="margin-bottom:6px;">Detalhamento Financeiro</div>
+    <div class="item-row"><span>Diárias (${dog.stayNights || 1} diária(s))</span><strong>${formatBRL(Math.max(0, Number(dog.stayTotal || 0) - Number(dog.extraServicesTotal || 0) + discount))}</strong></div>
+    ${extras.map(e => `<div class="item-row"><span>Extra: ${SecurityService.escapeHTML(e.label)}</span><strong>+ ${formatBRL(e.amount)}</strong></div>`).join('')}
+    ${discount > 0 ? `<div class="item-row" style="color:#059669;"><span>Desconto aplicado</span><strong>- ${formatBRL(discount)}</strong></div>` : ''}
+    <div class="item-row" style="border-bottom:0;font-size:15px;padding-top:8px;"><strong>Total Final</strong><strong>${formatBRL(dog.stayTotal)}</strong></div>
   </div>
   ${pixPayload && dog.paymentStatus !== 'Pago' ? `
     <div class="box">
@@ -329,19 +349,19 @@ export function openCheckoutReceiptPDF(dog, pixPayload = '', pixQrDataUrl = '') 
 }
 
 export function exportFinancialCSV(revenueRows, expenseRows = [], filename = 'relatorio-financeiro-canilflow.csv') {
-  const headers = ['Tipo', 'Origem_Categoria', 'Pet_Item', 'Responsavel', 'Descricao', 'Diarias', 'Valor_BRL', 'Status', 'Data'];
+  const headers = ['Tipo', 'Origem_Categoria', 'Pet_Item', 'Responsavel', 'Descricao', 'Diarias', 'Valor_BRL', 'Forma_Pagamento', 'Status', 'Data'];
   const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [
     headers.join(';'),
     ...revenueRows.map(r => [
       'Entrada', r.source, r.petName, r.tutorName, r.description, r.nights,
       Number(r.amount || 0).toFixed(2).replace('.', ','),
-      r.status, r.dateStr
+      r.paymentMethod || '-', r.status, r.dateStr
     ].map(csvCell).join(';')),
     ...expenseRows.map(e => [
       'Saida', e.category, e.description, e.createdBy || '-', e.notes || '-', '-',
       (-Math.abs(Number(e.amount || 0))).toFixed(2).replace('.', ','),
-      'Pago', formatDateBR(e.date)
+      '-', 'Pago', formatDateBR(e.date)
     ].map(csvCell).join(';'))
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -356,7 +376,7 @@ export function exportFinancialCSV(revenueRows, expenseRows = [], filename = 're
 }
 
 export function openFinancialReportPDF(revenueRows, expenseRows = [], summary = {}) {
-  const w = window.open('', '_blank', 'width=940,height=920');
+  const w = window.open('', '_blank', 'width=960,height=920');
   if (!w) return false;
   w.document.write(`<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="UTF-8" /><title>Fluxo de Caixa • CanilFlow</title>
@@ -385,7 +405,7 @@ export function openFinancialReportPDF(revenueRows, expenseRows = [], summary = 
   </div>
   <h2>Entradas (Pacotes &amp; Diárias)</h2>
   <table>
-    <thead><tr><th>Origem</th><th>Pet</th><th>Responsável</th><th>Descrição</th><th>Diárias</th><th>Valor</th><th>Status</th><th>Data</th></tr></thead>
+    <thead><tr><th>Origem</th><th>Pet</th><th>Responsável</th><th>Descrição</th><th>Diárias</th><th>Forma</th><th>Valor</th><th>Status</th><th>Data</th></tr></thead>
     <tbody>
       ${revenueRows.length ? revenueRows.map(r => `<tr>
         <td>${SecurityService.escapeHTML(r.source)}</td>
@@ -393,10 +413,11 @@ export function openFinancialReportPDF(revenueRows, expenseRows = [], summary = 
         <td>${SecurityService.escapeHTML(r.tutorName)}</td>
         <td>${SecurityService.escapeHTML(r.description)}</td>
         <td>${SecurityService.escapeHTML(r.nights)}</td>
+        <td>${SecurityService.escapeHTML(r.paymentMethod || '-')}</td>
         <td><strong>${formatBRL(r.amount)}</strong></td>
         <td>${SecurityService.escapeHTML(r.status)}</td>
         <td>${SecurityService.escapeHTML(r.dateStr)}</td>
-      </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:#64748b;">Nenhuma entrada no período.</td></tr>'}
+      </tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:#64748b;">Nenhuma entrada no período.</td></tr>'}
     </tbody>
   </table>
   <h2>Saídas (Despesas Operacionais)</h2>

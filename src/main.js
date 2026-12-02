@@ -25,8 +25,16 @@ import {
 } from './modules/bookings.js';
 import {
   openStaffCheckinModal,
+  cancelPendingPreCheckin,
   confirmDogArrival,
+  openQuickReturningCheckinModal,
+  onQuickClientChange,
+  submitQuickReturningCheckin,
+  openEditActiveStayModal,
+  submitEditActiveStay,
   openStaffCheckoutModal,
+  addCheckoutExtra,
+  removeCheckoutExtra,
   recalcCheckoutTotal,
   refreshCheckoutPixPreview,
   copyCheckoutPix,
@@ -39,6 +47,9 @@ import {
   startTasksListener,
   switchMainTab,
   setTaskFilter,
+  setTaskDateFilter,
+  setTaskDateQuick,
+  triggerTodayRoutineGeneration,
   nudgeEmployee,
   openSecurityModal,
   openCompleteTaskModal,
@@ -59,6 +70,8 @@ import {
   resetTeamMemberPasswordUI,
   deleteTeamMember,
   setSearchGuests,
+  exportClientLGPD,
+  anonymizeClientLGPD,
   openPetSafetyModal,
   openRejectModal,
   submitPhotoRejection,
@@ -79,6 +92,8 @@ import {
   resetTutorSmsForm,
   completeTutorRegistration,
   submitPreCheckin,
+  populateTutorPreCheckinAutofill,
+  applyTutorSavedPetToPreCheckin,
   initAuthObserver
 } from './modules/auth.js';
 
@@ -111,6 +126,7 @@ function toggleAdminLogin() {
 }
 
 function openPreCheckinModal() {
+  populateTutorPreCheckinAutofill();
   document.getElementById('modalPreCheckin')?.classList.remove('hidden');
   setTimeout(() => initSignaturePad('preSignatureCanvas'), 40);
 }
@@ -145,6 +161,9 @@ Object.assign(window, {
   openSecurityModal,
   switchMainTab,
   setTaskFilter,
+  setTaskDateFilter,
+  setTaskDateQuick,
+  triggerTodayRoutineGeneration,
   nudgeEmployee,
   handleLoginSubmit,
   handleLogout,
@@ -154,6 +173,7 @@ Object.assign(window, {
   resetTutorSmsForm,
   completeTutorRegistration,
   submitPreCheckin,
+  applyTutorSavedPetToPreCheckin,
   analyzeVaccineCardWithAI,
   refreshPreCheckinVaccineAlerts,
   saveKennelSettings,
@@ -173,8 +193,16 @@ Object.assign(window, {
   staffRejectBooking,
   staffConvertBookingToPreCheckin,
   openStaffCheckinModal,
+  cancelPendingPreCheckin,
   confirmDogArrival,
+  openQuickReturningCheckinModal,
+  onQuickClientChange,
+  submitQuickReturningCheckin,
+  openEditActiveStayModal,
+  submitEditActiveStay,
   openStaffCheckoutModal,
+  addCheckoutExtra,
+  removeCheckoutExtra,
   recalcCheckoutTotal,
   refreshCheckoutPixPreview,
   copyCheckoutPix,
@@ -200,6 +228,8 @@ Object.assign(window, {
   resetTeamMemberPasswordUI,
   deleteTeamMember,
   setSearchGuests,
+  exportClientLGPD,
+  anonymizeClientLGPD,
   openPetSafetyModal,
   openRejectModal,
   submitPhotoRejection,

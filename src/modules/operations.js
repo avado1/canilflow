@@ -1,6 +1,6 @@
 import { collection, doc, getDocs, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limit, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions, DATA_PATH, appCheckStatus } from '../config/firebase.js';
+import { db, functions, DATA_PATH, appCheckStatus, offlinePersistenceEnabled } from '../config/firebase.js';
 import { AppState, ALL_TABS, BOSS_ONLY_TABS } from '../state/appState.js';
 import {
   formatBRL,
@@ -18,6 +18,12 @@ import { showToast, showConfirmModal, showPromptModal } from '../services/toast.
 
 let tasksUnsubscriber = null;
 
+function getYesterdayISO() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function startTasksListener() {
   if (tasksUnsubscriber) {
     try { tasksUnsubscriber(); } catch (_) {}
@@ -32,6 +38,10 @@ export function startTasksListener() {
       }))
       .sort((a, b) => (a.scheduledTime || '').localeCompare(b.scheduledTime || ''));
     AppState.initialTasksLoaded = true;
+    const dateInput = document.getElementById('taskDateFilterInput');
+    if (dateInput && dateInput.value !== AppState.taskDateFilter) {
+      dateInput.value = AppState.taskDateFilter || '';
+    }
     renderAllOperations();
   }, err => console.error('[Firestore] Erro tarefas:', err.code, err.message));
 }
@@ -150,6 +160,52 @@ export function setTaskFilter(filter) {
   renderTasks();
 }
 
+export function setTaskDateFilter(dateVal) {
+  AppState.taskDateFilter = String(dateVal || '').trim();
+  const input = document.getElementById('taskDateFilterInput');
+  if (input && input.value !== AppState.taskDateFilter) input.value = AppState.taskDateFilter;
+  renderTasks();
+}
+
+export function setTaskDateQuick(mode) {
+  if (mode === 'today') setTaskDateFilter(getTodayISO());
+  else if (mode === 'yesterday') setTaskDateFilter(getYesterdayISO());
+  else setTaskDateFilter('');
+}
+
+export async function triggerTodayRoutineGeneration() {
+  const btn = document.getElementById('btnGenerateTodayRoutine');
+  const orig = btn ? btn.innerHTML : 'Gerar Rotina de Hoje';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Gerando...'; }
+  try {
+    const fn = httpsCallable(functions, 'generateTodayRoutineForAllActive');
+    const res = await fn({ assignedTo: AppState.currentUser?.username || 'adm0000' });
+    const created = Number(res?.data?.createdCount || 0);
+    const checked = Number(res?.data?.activePetsChecked || 0);
+    if (created > 0) {
+      setTaskDateFilter(getTodayISO());
+      showToast(`${created} tarefa(s) de rotina gerada(s) para ${checked} hóspede(s) ativo(s)!`, 'success');
+    } else {
+      showToast(`Rotina de hoje já está em dia (${checked} hóspede(s) ativo(s) verificado(s)).`, 'info');
+    }
+  } catch (err) {
+    showToast('Erro ao gerar rotina de hoje: ' + (err?.message || err), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+  }
+}
+
+function getDateScopedTasks() {
+  const dateFilter = AppState.taskDateFilter || '';
+  if (!dateFilter) return [...AppState.tasks];
+  const today = getTodayISO();
+  return AppState.tasks.filter(t => {
+    if (t.taskDate) return t.taskDate === dateFilter;
+    // Tarefas legadas sem taskDate aparecem em "Hoje" se ainda estiverem pendentes
+    return dateFilter === today && t.status !== 'concluida';
+  });
+}
+
 function renderTaskCardHTML(task) {
   const isBoss = AppState.isBoss();
   const sla = SLAService.evaluateTask(task);
@@ -174,8 +230,9 @@ function renderTaskCardHTML(task) {
     <article class="bg-slate-900 border ${border} rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-sm">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2.5">
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-bold uppercase text-indigo-400">${SecurityService.escapeHTML(task.category || 'Rotina')}</span>
+            ${task.taskDate ? `<span class="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">${SecurityService.escapeHTML(formatDateBR(task.taskDate))}</span>` : ''}
             ${nudges > 0 && task.status !== 'concluida' ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-400" title="Cobranças enviadas"><i class="fa-solid fa-bell mr-1"></i>${nudges}x</span>` : ''}
           </div>
           <span class="px-2.5 py-0.5 rounded-md border text-[10px] font-mono font-bold ${bdg}">${sla.label}</span>
@@ -244,18 +301,19 @@ export function renderTasks() {
   if (!container) return;
   const myUser = (AppState.currentUser?.username || '').trim().toLowerCase();
 
-  let list = [...AppState.tasks];
+  const scoped = getDateScopedTasks();
+  let list = [...scoped];
   if (AppState.taskFilter === 'mine') list = list.filter(t => (t.assignedTo || '').trim().toLowerCase() === myUser);
   else if (AppState.taskFilter === 'pending') list = list.filter(t => t.status !== 'concluida');
   else if (AppState.taskFilter === 'completed') list = list.filter(t => t.status === 'concluida');
 
   container.innerHTML = list.length
     ? list.map(renderTaskCardHTML).join('')
-    : `<div class="col-span-full p-8 text-center text-slate-400 text-xs">Nenhuma tarefa encontrada neste filtro.</div>`;
+    : `<div class="col-span-full p-8 text-center text-slate-400 text-xs bg-slate-900 border border-slate-800 rounded-2xl">Nenhuma tarefa encontrada para esta data/filtro.</div>`;
 
-  const total = AppState.tasks.length;
-  const completed = AppState.tasks.filter(t => t.status === 'concluida').length;
-  const alerts = AppState.tasks.filter(t => {
+  const total = scoped.length;
+  const completed = scoped.filter(t => t.status === 'concluida').length;
+  const alerts = scoped.filter(t => {
     const sla = SLAService.evaluateTask(t);
     return sla.state === 'reprovada' || sla.state === 'atrasada' || sla.state === 'lembrete' || (t.status !== 'concluida' && (t.nudgeCount || 0) > 0);
   }).length;
@@ -266,7 +324,7 @@ export function renderTasks() {
 }
 
 // =============================================================================
-// FINANCEIRO UNIFICADO + FLUXO DE CAIXA (ENTRADAS, DESPESAS, SALDO LÍQUIDO)
+// FINANCEIRO UNIFICADO + FLUXO DE CAIXA + BREAKDOWN POR FORMA DE PAGAMENTO
 // =============================================================================
 function extractIsoYearMonth(val) {
   if (!val) return '';
@@ -290,6 +348,7 @@ function buildUnifiedFinancialRows(monthFilter = '') {
       description: c.packageName || 'Pacote',
       nights: '-',
       amount: Number(c.packagePrice || 0),
+      paymentMethod: 'Pacote',
       status: c.packagePaymentStatus || 'Pendente',
       dateStr: formatDateTimeBR(c.createdAt),
       ym: extractIsoYearMonth(c.createdAt)
@@ -305,6 +364,7 @@ function buildUnifiedFinancialRows(monthFilter = '') {
       description: `Hospedagem (${d.canil || 'Canil'})`,
       nights: d.stayNights || 1,
       amount: Number(d.stayTotal || 0),
+      paymentMethod: d.paymentMethod || 'Pix',
       status: d.paymentStatus || 'Pendente',
       dateStr: d.checkoutCompletedAtStr || formatDateTimeBR(d.checkoutCompletedAtISO),
       ym: extractIsoYearMonth(d.checkoutCompletedAtISO || d.checkinDate)
@@ -332,7 +392,8 @@ export function renderFinanceTab() {
   const rows = buildUnifiedFinancialRows(monthFilter);
   const expenses = getFilteredExpenses(monthFilter);
 
-  const paidTotal = rows.filter(r => r.status === 'Pago').reduce((a, b) => a + b.amount, 0);
+  const paidRows = rows.filter(r => r.status === 'Pago');
+  const paidTotal = paidRows.reduce((a, b) => a + b.amount, 0);
   const pendingTotal = rows.filter(r => r.status !== 'Pago').reduce((a, b) => a + b.amount, 0);
   const expensesTotal = expenses.reduce((a, b) => a + Number(b.amount || 0), 0);
   const netBalance = paidTotal - expensesTotal;
@@ -347,7 +408,22 @@ export function renderFinanceTab() {
   }
   const eAC = document.getElementById('finActivePackagesCount'); if (eAC) eAC.textContent = AppState.packages.length;
 
-  // Lista de Check-outs a receber / pagos com 1 clique
+  // Breakdown de conferência de caixa por Forma de Pagamento
+  const methodsBox = document.getElementById('finPaymentMethodsBreakdown');
+  if (methodsBox) {
+    const totalsByMethod = { 'Pix': 0, 'Cartão Crédito': 0, 'Cartão Débito': 0, 'Dinheiro': 0, 'Pacote': 0 };
+    paidRows.forEach(r => {
+      const m = r.paymentMethod || 'Pix';
+      totalsByMethod[m] = (totalsByMethod[m] || 0) + r.amount;
+    });
+    methodsBox.innerHTML = Object.entries(totalsByMethod).map(([method, val]) => `
+      <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+        <span class="text-slate-400 font-semibold">${SecurityService.escapeHTML(method)}</span>
+        <span class="font-mono font-bold ${val > 0 ? 'text-emerald-400' : 'text-slate-500'}">${formatBRL(val)}</span>
+      </div>
+    `).join('');
+  }
+
   const chkFin = document.getElementById('checkoutFinancialListContainer');
   if (chkFin) {
     const chkRows = rows.filter(r => r.source === 'Check-out');
@@ -357,7 +433,7 @@ export function renderFinanceTab() {
         <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="font-bold text-xs text-slate-100 truncate">🐶 ${SecurityService.escapeHTML(r.petName)} <span class="text-slate-400 font-normal">(${SecurityService.escapeHTML(r.tutorName)})</span></div>
-            <div class="text-[11px] text-slate-400">${r.nights}d • ${SecurityService.escapeHTML(r.dateStr)}</div>
+            <div class="text-[11px] text-slate-400">${r.nights}d • ${SecurityService.escapeHTML(r.paymentMethod)} • ${SecurityService.escapeHTML(r.dateStr)}</div>
           </div>
           <div class="flex items-center gap-2 flex-shrink-0">
             <span class="text-xs font-extrabold ${isPaid ? 'text-emerald-400' : 'text-amber-400'}">${formatBRL(r.amount)}</span>
@@ -370,7 +446,6 @@ export function renderFinanceTab() {
     }).join('') : `<div class="col-span-full text-xs text-slate-400 text-center py-4">Nenhum fechamento de check-out neste período.</div>`;
   }
 
-  // Lista de Despesas
   const expContainer = document.getElementById('expensesListContainer');
   if (expContainer) {
     expContainer.innerHTML = expenses.length ? expenses.map(e => `
@@ -615,11 +690,49 @@ export async function deleteTeamMember(username) {
 }
 
 // =============================================================================
-// HÓSPEDES + BUSCA INSTANTÂNEA
+// HÓSPEDES + BUSCA INSTANTÂNEA + LGPD (PORTABILIDADE & ANONIMIZAÇÃO)
 // =============================================================================
 export function setSearchGuests(value) {
   AppState.searchGuests = String(value || '').trim().toLowerCase();
   renderGuests();
+}
+
+export async function exportClientLGPD(clientId) {
+  if (!AppState.isBoss()) return;
+  try {
+    const fn = httpsCallable(functions, 'manageClientLGPD');
+    const res = await fn({ clientId, action: 'export' });
+    const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lgpd-dados-titular-${clientId.slice(0, 8)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Relatório de portabilidade LGPD (JSON) baixado!', 'success');
+  } catch (err) {
+    showToast('Erro na exportação LGPD: ' + (err?.message || err), 'error');
+  }
+}
+
+export async function anonymizeClientLGPD(clientId) {
+  if (!AppState.isBoss()) return;
+  const ok = await showConfirmModal({
+    title: 'Anonimizar Dados (LGPD Art. 18)',
+    message: 'Esta ação apaga permanentemente nome, telefone, endereço, emergência e assinatura deste titular (preservando apenas números contábeis anônimos). Continuar?',
+    confirmLabel: 'Anonimizar Titular'
+  });
+  if (!ok) return;
+
+  try {
+    const fn = httpsCallable(functions, 'manageClientLGPD');
+    await fn({ clientId, action: 'anonymize' });
+    showToast('Dados pessoais do titular anonimizados conforme LGPD!', 'success');
+  } catch (err) {
+    showToast('Erro ao anonimizar titular: ' + (err?.message || err), 'error');
+  }
 }
 
 export function renderGuests() {
@@ -639,6 +752,7 @@ export function renderGuests() {
     );
   }
 
+  const isBoss = AppState.isBoss();
   c.innerHTML = list.length ? list.map(g => `
     <article class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -648,7 +762,7 @@ export function renderGuests() {
         </div>
         <div class="flex items-center gap-2">
           <button type="button" onclick="openPetSafetyModal('${g.id}')" class="text-xs text-sky-400 hover:text-sky-300 cursor-pointer" title="Ficha de Manejo Seguro"><i class="fa-solid fa-shield-dog"></i></button>
-          ${AppState.isBoss() ? `<button type="button" onclick="openGuestModal('${g.id}')" class="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer" title="Editar"><i class="fa-solid fa-pen"></i></button>` : ''}
+          ${isBoss ? `<button type="button" onclick="openGuestModal('${g.id}')" class="text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer" title="Editar"><i class="fa-solid fa-pen"></i></button>` : ''}
         </div>
       </div>
       <div class="text-xs text-slate-400">Resp: ${SecurityService.escapeHTML(g.tutorName || g.respName || '-')} • ${SecurityService.escapeHTML(g.canil || 'Aguardando')}</div>
@@ -658,9 +772,17 @@ export function renderGuests() {
           ${g.vetContact ? `<div><i class="fa-solid fa-stethoscope text-sky-400 mr-1"></i>${SecurityService.escapeHTML(g.vetContact)}</div>` : ''}
         </div>
       ` : ''}
-      <div class="flex flex-wrap gap-2">
-        ${g.vaccineCoverPhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccineCoverPhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-id-card mr-1"></i>Capa</button>` : ''}
-        ${g.vaccinePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccinePhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-syringe mr-1"></i>Vacina</button>` : ''}
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap gap-1.5">
+          ${g.vaccineCoverPhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccineCoverPhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-id-card mr-1"></i>Capa</button>` : ''}
+          ${g.vaccinePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(g.vaccinePhotoUrl)}')" class="px-2 py-1 bg-slate-800 text-emerald-500 text-[10px] rounded cursor-pointer"><i class="fa-solid fa-syringe mr-1"></i>Vacina</button>` : ''}
+        </div>
+        ${isBoss ? `
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="exportClientLGPD('${g.id}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-400 text-[10px] font-bold cursor-pointer" title="LGPD: Exportar dados do titular (JSON)"><i class="fa-solid fa-download mr-1"></i>LGPD</button>
+            <button type="button" onclick="anonymizeClientLGPD('${g.id}')" class="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[10px] font-bold cursor-pointer" title="LGPD: Anonimizar dados pessoais"><i class="fa-solid fa-user-secret"></i></button>
+          </div>
+        ` : ''}
       </div>
     </article>
   `).join('') : `<div class="col-span-full p-8 text-center text-slate-400 text-xs">Nenhum hóspede encontrado.</div>`;
@@ -700,6 +822,10 @@ export function openSecurityModal() {
       badge.className = 'px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-500 text-[10px] font-extrabold uppercase flex-shrink-0';
       badge.textContent = 'Aguardando Site Key';
     }
+  }
+  const offBadge = document.getElementById('offlineCacheStatusBadge');
+  if (offBadge) {
+    offBadge.textContent = offlinePersistenceEnabled ? 'Ativo (Offline-First)' : 'Somente Online';
   }
   document.getElementById('modalSecurityInfo')?.classList.remove('hidden');
 }
@@ -984,8 +1110,11 @@ export async function submitCategoryTask(event, category) {
 
   try {
     await addDoc(collection(db, ...DATA_PATH, 'tasks'), {
-      title, category, assignedTo, scheduledTime, status: 'pendente',
-      createdBy: AppState.currentUser.username, createdAt: serverTimestamp()
+      title, category, assignedTo, scheduledTime,
+      taskDate: AppState.taskDateFilter || getTodayISO(),
+      status: 'pendente',
+      createdBy: AppState.currentUser.username,
+      createdAt: serverTimestamp()
     });
     showToast(`Tarefa de ${category} agendada!`, 'success');
     event.target.reset();
@@ -1043,6 +1172,8 @@ export function openNewTaskModal() {
     petSelect.innerHTML = '<option value="">Geral / Área Comum</option>' +
       (AppState.clients || []).map(c => `<option value="${c.id}">${SecurityService.escapeHTML(c.petName)} (${SecurityService.escapeHTML(c.canil || '')})</option>`).join('');
   }
+  const dateEl = document.getElementById('newTaskDate');
+  if (dateEl) dateEl.value = AppState.taskDateFilter || getTodayISO();
   populateTaskAssigneeSelect();
   modal.classList.remove('hidden');
 }
@@ -1057,9 +1188,11 @@ export async function submitNewTask(event) {
     const petId = document.getElementById('newTaskPetSelect')?.value || '';
     const assignedTo = document.getElementById('newTaskAssignee').value;
     const scheduledTime = document.getElementById('newTaskTime').value;
+    const taskDate = document.getElementById('newTaskDate')?.value || AppState.taskDateFilter || getTodayISO();
     const petObj = petId ? AppState.clients.find(c => c.id === petId) : null;
     await addDoc(collection(db, ...DATA_PATH, 'tasks'), {
       title, category, petId, petName: petObj?.petName || '', assignedTo, scheduledTime,
+      taskDate,
       status: 'pendente', createdBy: AppState.currentUser?.username || 'sistema', createdAt: serverTimestamp()
     });
     showToast('Tarefa agendada com sucesso!', 'success');

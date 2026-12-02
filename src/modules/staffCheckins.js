@@ -6,6 +6,7 @@ import {
   formatDateBR,
   formatDateTimeBR,
   formatBRL,
+  getTodayISO,
   normalizePhoneE164,
   SecurityService,
   ImageService,
@@ -13,7 +14,7 @@ import {
   buildCheckoutWhatsAppUrl,
   openCheckoutReceiptPDF
 } from '../services/utils.js';
-import { showToast } from '../services/toast.js';
+import { showToast, showConfirmModal, showPromptModal } from '../services/toast.js';
 import { generatePixPayload, generatePixQrDataUrl } from '../services/pix.js';
 import { renderStaffOccupancyWidget } from '../services/capacity.js';
 import { syncTutorDiaryListeners } from './petDiary.js';
@@ -31,10 +32,27 @@ function buildPixPayloadForDog(dog, amountOverride = null) {
   });
 }
 
+function populateBoxesSelect(selectEl, excludeDocId = '', selectedValue = '') {
+  if (!selectEl) return;
+  const total = Number(AppState.kennelSettings.totalBoxes || 15);
+  const occupiedBoxes = new Set(
+    (AppState.activePreCheckins || [])
+      .filter(d => d.id !== excludeDocId && d.canil)
+      .map(d => d.canil)
+  );
+  let html = '';
+  for (let i = 1; i <= total; i++) {
+    const label = `Canil ${String(i).padStart(2, '0')}`;
+    const busy = occupiedBoxes.has(label);
+    html += `<option value="${label}">${label}${busy ? ' (Ocupado)' : ' (Livre)'}</option>`;
+  }
+  selectEl.innerHTML = html;
+  if (selectedValue) selectEl.value = selectedValue;
+}
+
 export function startPreCheckinStaffListeners(onFinanceRefresh) {
   const preCheckinsRef = collection(db, ...DATA_PATH, 'pre_checkins');
 
-  // 1) Hóspedes Ativos
   const unsubActive = onSnapshot(query(preCheckinsRef, where('status', '==', 'ativo')), (snapshot) => {
     AppState.activePreCheckins = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     const activeEl = document.getElementById('kpiActiveGuests');
@@ -43,7 +61,6 @@ export function startPreCheckinStaffListeners(onFinanceRefresh) {
     renderStaffOccupancyWidget();
   }, err => console.error('[Firestore] Erro KPI ativos:', err.code, err.message));
 
-  // 2) Chegadas Pendentes
   const unsubPending = onSnapshot(query(preCheckinsRef, where('status', '==', 'pendente')), (snapshot) => {
     AppState.pendingPreCheckins = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     const pendingEl = document.getElementById('kpiPendingPreCheckins');
@@ -51,7 +68,6 @@ export function startPreCheckinStaffListeners(onFinanceRefresh) {
     renderStaffPendingCheckins();
   }, err => console.error('[Firestore] Erro KPI pendentes:', err.code, err.message));
 
-  // 3) Histórico de Check-outs Concluídos
   const unsubCompleted = onSnapshot(query(preCheckinsRef, where('status', '==', 'concluido')), (snapshot) => {
     AppState.completedPreCheckins = snapshot.docs
       .map(d => ({ id: d.id, ...d.data() }))
@@ -84,6 +100,11 @@ export function renderStaffPendingCheckins() {
     if (data.medicationSchedule) routinePills.push(`<span class="px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/25 text-[10px]"><i class="fa-solid fa-pills mr-1"></i>${SecurityService.escapeHTML(data.medicationSchedule)}</span>`);
     if (data.contractAccepted) routinePills.push(`<span class="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/25 text-[10px]"><i class="fa-solid fa-file-signature mr-1"></i>Termo OK</span>`);
 
+    const docButtons = [];
+    if (data.vaccineCoverPhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.vaccineCoverPhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-id-card mr-1"></i>Capa</button>`);
+    if (data.vaccinePhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.vaccinePhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-syringe mr-1"></i>Carteirinha</button>`);
+    if (data.signaturePhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.signaturePhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-file-signature mr-1"></i>Assinatura</button>`);
+
     return `
       <article class="bg-slate-900 rounded-2xl p-5 border ${vac.report.overall === 'expired' ? 'border-rose-500/50' : 'border-slate-800'} shadow-sm flex flex-col justify-between gap-4">
         <div>
@@ -97,18 +118,49 @@ export function renderStaffPendingCheckins() {
           <div class="space-y-1.5 mt-2.5 text-xs text-slate-300">
             <p><i class="fa-solid fa-user text-slate-400 w-5"></i>${SecurityService.escapeHTML(data.tutorName || '-')}</p>
             <p><i class="fa-brands fa-whatsapp text-emerald-500 w-5"></i>${SecurityService.escapeHTML(data.tutorPhone || '-')}</p>
-            <p><i class="fa-solid fa-calendar-day text-slate-400 w-5"></i>Previsão: <strong class="text-slate-100">${SecurityService.escapeHTML(dateStr)}</strong></p>
+            <p><i class="fa-solid fa-calendar-day text-slate-400 w-5"></i>Previsão: <strong class="text-slate-100">${SecurityService.escapeHTML(dateStr)}</strong>${data.checkoutDatePlanned ? ` → ${SecurityService.escapeHTML(formatDateBR(data.checkoutDatePlanned))}` : ''}</p>
           </div>
           ${vac.html}
           ${routinePills.length ? `<div class="flex flex-wrap gap-1.5 mt-2">${routinePills.join('')}</div>` : ''}
+          ${docButtons.length ? `<div class="flex flex-wrap gap-1.5 mt-2.5">${docButtons.join('')}</div>` : ''}
           ${notesHtml}
         </div>
-        <button type="button" onclick="openStaffCheckinModal('${data.id}')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer">
-          Receber Cão <i class="fa-solid fa-arrow-right ml-1.5"></i>
-        </button>
+        <div class="flex gap-2">
+          <button type="button" onclick="openStaffCheckinModal('${data.id}')" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer">
+            Receber Cão <i class="fa-solid fa-arrow-right ml-1.5"></i>
+          </button>
+          <button type="button" onclick="cancelPendingPreCheckin('${data.id}')" class="px-3 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-bold transition cursor-pointer" title="Cancelar / Recusar Pré-Check-in">
+            <i class="fa-solid fa-ban"></i>
+          </button>
+        </div>
       </article>
     `;
   }).join('');
+}
+
+export async function cancelPendingPreCheckin(docId) {
+  const record = (AppState.pendingPreCheckins || []).find(p => p.id === docId);
+  if (!record) return;
+  const reason = await showPromptModal({
+    title: `Cancelar Pré-Check-in • ${record.petName || 'Cão'}`,
+    message: 'Informe o motivo do cancelamento ou recusa (ex: desistência, vacina vencida, teste):',
+    defaultValue: 'Desistência do responsável',
+    confirmLabel: 'Confirmar Cancelamento'
+  });
+  if (reason === null) return;
+
+  try {
+    await updateDoc(doc(db, ...DATA_PATH, 'pre_checkins', docId), {
+      status: 'cancelado',
+      cancelReason: reason.slice(0, 300),
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: AppState.currentUser?.username || 'equipe'
+    });
+    SecurityService.logAudit('PRÉ-CHECKIN CANCELADO', `${record.petName || docId} cancelado: ${reason}`);
+    showToast(`Pré-check-in de ${record.petName || 'cão'} cancelado.`, 'info');
+  } catch (err) {
+    showToast('Erro ao cancelar pré-check-in: ' + err.message, 'error');
+  }
 }
 
 export function openStaffCheckinModal(docId, fallbackPetName = '', fallbackTutorName = '') {
@@ -119,21 +171,8 @@ export function openStaffCheckinModal(docId, fallbackPetName = '', fallbackTutor
   document.getElementById('checkinDogName').innerText = '🐶 ' + petName;
   document.getElementById('checkinTutorInfo').innerText = 'Tutor: ' + tutorName;
 
-  // Popula seletor de Box/Canil com base na capacidade configurada
-  const boxSel = document.getElementById('checkinCanilSelect');
-  if (boxSel) {
-    const total = Number(AppState.kennelSettings.totalBoxes || 15);
-    const occupiedBoxes = new Set((AppState.activePreCheckins || []).map(d => d.canil).filter(Boolean));
-    let html = '';
-    for (let i = 1; i <= total; i++) {
-      const label = `Canil ${String(i).padStart(2, '0')}`;
-      const busy = occupiedBoxes.has(label);
-      html += `<option value="${label}">${label}${busy ? ' (Ocupado)' : ' (Livre)'}</option>`;
-    }
-    boxSel.innerHTML = html;
-  }
+  populateBoxesSelect(document.getElementById('checkinCanilSelect'));
 
-  // Bloco 2.5: Rotina Automática de Alimentação & Medicação no Check-in
   const autoBox = document.getElementById('checkinAutoTasksWrapper');
   const autoCb = document.getElementById('checkinAutoTasksCheckbox');
   const autoSummary = document.getElementById('checkinAutoTasksSummary');
@@ -215,15 +254,25 @@ async function syncGuestRecordOnCheckin(record, canil) {
 
 export async function confirmDogArrival(event) {
   event.preventDefault();
+  const docId = document.getElementById('checkinDocId').value;
+  const canil = document.getElementById('checkinCanilSelect')?.value || 'Canil 01';
+  const occupiedBy = (AppState.activePreCheckins || []).find(d => d.canil === canil);
+  if (occupiedBy) {
+    const proceed = await showConfirmModal({
+      title: `${canil} já está ocupado`,
+      message: `${occupiedBy.petName} já está alocado no ${canil}. Deseja hospedar ambos juntos no mesmo box?`,
+      confirmLabel: 'Sim, alocar juntos',
+      variant: 'primary'
+    });
+    if (!proceed) return;
+  }
+
   const btn = event.target.querySelector('button[type="submit"]');
   const originalText = btn.innerHTML;
-
   btn.disabled = true;
   btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>A gravar check-in...';
 
   try {
-    const docId = document.getElementById('checkinDocId').value;
-    const canil = document.getElementById('checkinCanilSelect')?.value || 'Canil 01';
     const photoInput = document.getElementById('belongingsPhoto');
     const record = (AppState.pendingPreCheckins || []).find(p => p.id === docId);
     const shouldGenerateTasks = document.getElementById('checkinAutoTasksCheckbox')?.checked;
@@ -271,6 +320,110 @@ export async function confirmDogArrival(event) {
   }
 }
 
+// =============================================================================
+// CHECK-IN RÁPIDO PARA CLIENTE RECORRENTE (RECEPÇÃO)
+// =============================================================================
+export function openQuickReturningCheckinModal() {
+  const sel = document.getElementById('quickClientSelect');
+  const dateInput = document.getElementById('quickCheckinDate');
+  const outInput = document.getElementById('quickCheckoutDate');
+  const clients = (AppState.clients || []).filter(c => c.petName && !String(c.tutorName || '').includes('Anonimizado'));
+
+  if (clients.length === 0) {
+    showToast('Ainda não há clientes salvos na ficha interna de Hóspedes.', 'warning');
+    return;
+  }
+
+  if (sel) {
+    sel.innerHTML = clients.map(c =>
+      `<option value="${SecurityService.escapeHTML(c.id)}">🐶 ${SecurityService.escapeHTML(c.petName)} (${SecurityService.escapeHTML(c.tutorName || c.respName || '-')})</option>`
+    ).join('');
+  }
+  if (dateInput) dateInput.value = getTodayISO();
+  if (outInput) outInput.value = '';
+  onQuickClientChange();
+  document.getElementById('modalQuickReturningCheckin')?.classList.remove('hidden');
+}
+
+export function onQuickClientChange() {
+  const clientId = document.getElementById('quickClientSelect')?.value;
+  const infoBox = document.getElementById('quickClientPreviewBox');
+  if (!infoBox) return;
+  const c = (AppState.clients || []).find(x => x.id === clientId);
+  if (!c) {
+    infoBox.innerHTML = '';
+    return;
+  }
+  const checkinDate = document.getElementById('quickCheckinDate')?.value || getTodayISO();
+  const vacObj = { v8: c.vacV10 || '', rabies: c.vacRabia || '', flu: c.vacGripe || '', deworming: c.vacVermifugo || '', flea: c.vacAntipulgas || '' };
+  const vac = renderVaccineBadgesHTML(vacObj, checkinDate);
+  infoBox.innerHTML = `
+    <div class="text-xs text-slate-300 space-y-1">
+      <div><strong>Pet:</strong> ${SecurityService.escapeHTML(c.petName)} (${SecurityService.escapeHTML(c.petBreed || 'Sem raça')})</div>
+      <div><strong>Tutor:</strong> ${SecurityService.escapeHTML(c.tutorName || c.respName || '-')} • ${SecurityService.escapeHTML(c.tutorPhone || c.respPhone || c.tutorPhoneE164 || '-')}</div>
+      ${c.feedingTimes ? `<div><strong>Alimentação:</strong> ${SecurityService.escapeHTML(c.feedingTimes)} ${c.feedingPortion ? `(${SecurityService.escapeHTML(c.feedingPortion)})` : ''}</div>` : ''}
+      ${c.medicationSchedule ? `<div><strong>Medicação:</strong> ${SecurityService.escapeHTML(c.medicationNotes || '')} • ${SecurityService.escapeHTML(c.medicationSchedule)}</div>` : ''}
+    </div>
+    ${vac.html}
+  `;
+}
+
+export async function submitQuickReturningCheckin(event) {
+  event.preventDefault();
+  const clientId = document.getElementById('quickClientSelect')?.value;
+  const checkinDate = document.getElementById('quickCheckinDate')?.value || getTodayISO();
+  const checkoutDatePlanned = document.getElementById('quickCheckoutDate')?.value || '';
+  const c = (AppState.clients || []).find(x => x.id === clientId);
+  if (!c) return;
+
+  const btn = document.getElementById('btnSubmitQuickCheckin');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Preparando...'; }
+
+  try {
+    const newRef = await addDoc(collection(db, ...DATA_PATH, 'pre_checkins'), {
+      petName: c.petName || 'Cão',
+      petBreed: c.petBreed || 'Sem raça',
+      tutorName: c.tutorName || c.respName || 'Responsável',
+      tutorPhone: c.tutorPhone || c.respPhone || c.tutorPhoneE164 || '-',
+      tutorPhoneE164: c.tutorPhoneE164 || normalizePhoneE164(c.tutorPhone || c.respPhone || ''),
+      checkinDate,
+      checkoutDatePlanned,
+      sociability: c.sociability || 'Dócil',
+      careNotes: c.careNotes || '',
+      emergencyContact: c.emergencyContact || '',
+      vetContact: c.vetContact || '',
+      feedingTimes: c.feedingTimes || '',
+      feedingPortion: c.feedingPortion || '',
+      medicationNotes: c.medicationNotes || '',
+      medicationSchedule: c.medicationSchedule || '',
+      vaccineCoverPhotoUrl: c.vaccineCoverPhotoUrl || '',
+      vaccinePhotoUrl: c.vaccinePhotoUrl || '',
+      vaccines: {
+        v8: c.vacV10 || '',
+        rabies: c.vacRabia || '',
+        flu: c.vacGripe || '',
+        deworming: c.vacVermifugo || '',
+        flea: c.vacAntipulgas || ''
+      },
+      status: 'pendente',
+      lgpdConsent: true,
+      createdAt: new Date().toISOString(),
+      tutorUid: null
+    });
+
+    document.getElementById('modalQuickReturningCheckin')?.classList.add('hidden');
+    showToast(`${c.petName} carregado! Aloque o box e tire a foto dos pertences.`, 'info');
+    setTimeout(() => openStaffCheckinModal(newRef.id, c.petName, c.tutorName || c.respName), 250);
+  } catch (err) {
+    showToast('Erro ao iniciar check-in rápido: ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = 'Continuar para Check-in'; }
+  }
+}
+
+// =============================================================================
+// HÓSPEDES ATIVOS + EDITAR ESTADIA EM ANDAMENTO
+// =============================================================================
 export function renderStaffActiveGuests() {
   const container = document.getElementById('staffActiveGuests');
   if (!container) return;
@@ -313,13 +466,16 @@ export function renderStaffActiveGuests() {
               <p class="text-[11px] text-slate-400 mt-0.5"><i class="fa-solid fa-user mr-1"></i>${SecurityService.escapeHTML(dog.tutorName || '-')} • ${SecurityService.escapeHTML(dog.tutorPhone || '-')}</p>
             </div>
             <div class="flex flex-col items-end gap-1 flex-shrink-0">
-              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">Ativo</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openEditActiveStayModal('${dog.id}')" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-indigo-400 border border-slate-700 cursor-pointer" title="Editar Box, Previsão ou Rotina"><i class="fa-solid fa-pen mr-1"></i>Editar</button>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">Ativo</span>
+              </div>
               ${dog.canil ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-950 text-indigo-400 border border-slate-800">${SecurityService.escapeHTML(dog.canil)}</span>` : ''}
             </div>
           </div>
 
-          <div class="text-[11px] text-slate-400 font-mono flex items-center justify-between gap-2">
-            <span><i class="fa-solid fa-right-to-bracket text-emerald-500 mr-1.5"></i>Entrada: ${SecurityService.escapeHTML(checkinStr)}</span>
+          <div class="text-[11px] text-slate-400 font-mono flex flex-wrap items-center justify-between gap-2">
+            <span><i class="fa-solid fa-right-to-bracket text-emerald-500 mr-1.5"></i>${SecurityService.escapeHTML(checkinStr)}${dog.checkoutDatePlanned ? ` • Prev. saída ${SecurityService.escapeHTML(formatDateBR(dog.checkoutDatePlanned))}` : ''}</span>
             ${dog.signaturePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(dog.signaturePhotoUrl)}')" class="text-[10px] font-sans font-bold text-indigo-400 hover:underline cursor-pointer"><i class="fa-solid fa-file-signature mr-1"></i>Assinatura</button>` : ''}
           </div>
 
@@ -350,6 +506,111 @@ export function renderStaffActiveGuests() {
   }).join('');
 }
 
+export function openEditActiveStayModal(docId) {
+  const dog = (AppState.activePreCheckins || []).find(d => d.id === docId);
+  if (!dog) return;
+  document.getElementById('editStayDocId').value = dog.id;
+  document.getElementById('editStayDogTitle').textContent = `Editar Estadia • ${dog.petName || 'Cão'}`;
+  populateBoxesSelect(document.getElementById('editStayCanilSelect'), dog.id, dog.canil || 'Canil 01');
+  document.getElementById('editStayCheckoutDate').value = dog.checkoutDatePlanned || '';
+  document.getElementById('editStayFeedingTimes').value = dog.feedingTimes || '';
+  document.getElementById('editStayFeedingPortion').value = dog.feedingPortion || '';
+  document.getElementById('editStayMedicationNotes').value = dog.medicationNotes || '';
+  document.getElementById('editStayMedicationSchedule').value = dog.medicationSchedule || '';
+  document.getElementById('editStayEmergencyContact').value = dog.emergencyContact || '';
+  document.getElementById('editStayVetContact').value = dog.vetContact || '';
+  document.getElementById('editStayCareNotes').value = dog.careNotes || '';
+  document.getElementById('modalEditActiveStay')?.classList.remove('hidden');
+}
+
+export async function submitEditActiveStay(event) {
+  event.preventDefault();
+  const docId = document.getElementById('editStayDocId').value;
+  const dog = (AppState.activePreCheckins || []).find(d => d.id === docId);
+  if (!dog) return;
+
+  const canil = document.getElementById('editStayCanilSelect').value;
+  const occupiedBy = (AppState.activePreCheckins || []).find(d => d.id !== docId && d.canil === canil);
+  if (occupiedBy && canil !== dog.canil) {
+    const ok = await showConfirmModal({
+      title: `${canil} já está ocupado`,
+      message: `${occupiedBy.petName} já está no ${canil}. Deseja mover ${dog.petName} para o mesmo box?`,
+      confirmLabel: 'Confirmar Troca',
+      variant: 'primary'
+    });
+    if (!ok) return;
+  }
+
+  try {
+    await updateDoc(doc(db, ...DATA_PATH, 'pre_checkins', docId), {
+      canil,
+      checkoutDatePlanned: document.getElementById('editStayCheckoutDate').value || '',
+      feedingTimes: document.getElementById('editStayFeedingTimes').value.trim(),
+      feedingPortion: document.getElementById('editStayFeedingPortion').value.trim(),
+      medicationNotes: document.getElementById('editStayMedicationNotes').value.trim(),
+      medicationSchedule: document.getElementById('editStayMedicationSchedule').value.trim(),
+      emergencyContact: document.getElementById('editStayEmergencyContact').value.trim(),
+      vetContact: document.getElementById('editStayVetContact').value.trim(),
+      careNotes: document.getElementById('editStayCareNotes').value.trim()
+    });
+    SecurityService.logAudit('ESTADIA EDITADA', `Dados de estadia de ${dog.petName} atualizados (Box: ${canil}).`);
+    showToast(`Estadia de ${dog.petName} atualizada!`, 'success');
+    document.getElementById('modalEditActiveStay')?.classList.add('hidden');
+  } catch (err) {
+    showToast('Erro ao atualizar estadia: ' + err.message, 'error');
+  }
+}
+
+// =============================================================================
+// CHECK-OUT + SERVIÇOS EXTRAS + DESCONTO + FORMA DE PAGAMENTO + PIX OFFLINE
+// =============================================================================
+export function renderCheckoutExtrasList() {
+  const listEl = document.getElementById('checkoutExtrasList');
+  if (!listEl) return;
+  const extras = AppState.checkoutExtras || [];
+  if (extras.length === 0) {
+    listEl.innerHTML = '<div class="text-[11px] text-slate-500">Nenhum serviço extra adicionado.</div>';
+    return;
+  }
+  listEl.innerHTML = extras.map((item, idx) => `
+    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+      <span class="text-slate-200 truncate">${SecurityService.escapeHTML(item.label)}</span>
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <span class="font-mono font-bold text-emerald-400">+ ${formatBRL(item.amount)}</span>
+        <button type="button" onclick="removeCheckoutExtra(${idx})" class="text-rose-400 hover:text-rose-300 cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+export function addCheckoutExtra(presetLabel = '', presetAmount = null) {
+  const labelInput = document.getElementById('checkoutExtraLabelInput');
+  const amtInput = document.getElementById('checkoutExtraAmountInput');
+  const label = (presetLabel || labelInput?.value || '').trim().slice(0, 80);
+  const amount = Number(presetAmount !== null ? presetAmount : (amtInput?.value || 0));
+
+  if (!label || amount <= 0) {
+    showToast('Informe o nome do serviço extra e um valor maior que zero.', 'warning');
+    return;
+  }
+  if ((AppState.checkoutExtras || []).length >= 20) {
+    showToast('Limite de 20 serviços extras atingido.', 'warning');
+    return;
+  }
+
+  AppState.checkoutExtras.push({ label, amount: Number(amount.toFixed(2)) });
+  if (!presetLabel && labelInput) labelInput.value = '';
+  if (presetAmount === null && amtInput) amtInput.value = '';
+  renderCheckoutExtrasList();
+  recalcCheckoutTotal();
+}
+
+export function removeCheckoutExtra(idx) {
+  AppState.checkoutExtras.splice(idx, 1);
+  renderCheckoutExtrasList();
+  recalcCheckoutTotal();
+}
+
 export async function refreshCheckoutPixPreview() {
   const box = document.getElementById('checkoutPixPreviewBox');
   const qrImg = document.getElementById('checkoutPixQrImg');
@@ -358,9 +619,10 @@ export async function refreshCheckoutPixPreview() {
 
   const docId = document.getElementById('checkoutDocId')?.value;
   const amount = Number(document.getElementById('checkoutStayTotalInput')?.value || 0);
+  const method = document.getElementById('checkoutPaymentMethodInput')?.value || 'Pix';
   const dog = (AppState.activePreCheckins || []).find(d => d.id === docId) || { id: docId };
 
-  const payload = buildPixPayloadForDog(dog, amount);
+  const payload = method === 'Pix' ? buildPixPayloadForDog(dog, amount) : '';
   if (!payload) {
     box.classList.add('hidden');
     codeInput.value = '';
@@ -389,6 +651,7 @@ export function openStaffCheckoutModal(docId) {
   const dog = (AppState.activePreCheckins || []).find(d => d.id === docId);
   if (!dog) return;
 
+  AppState.checkoutExtras = [];
   document.getElementById('checkoutDocId').value = dog.id;
   document.getElementById('checkoutDogName').textContent = `🐶 ${dog.petName || 'Cão'} (${dog.petBreed || 'Sem raça'})`;
   document.getElementById('checkoutTutorInfo').textContent = `Tutor: ${dog.tutorName || '-'} • ${dog.tutorPhone || '-'}${dog.canil ? ` • ${dog.canil}` : ''}`;
@@ -397,15 +660,15 @@ export function openStaffCheckoutModal(docId) {
   const startDate = new Date(dog.checkinCompletedAt || `${dog.checkinDate}T00:00:00`);
   const now = new Date();
   const diffDays = Number.isNaN(startDate.getTime()) ? 1 : Math.max(1, Math.ceil((now - startDate) / (1000 * 60 * 60 * 24)));
-  const dailyRate = Number(AppState.kennelSettings.dailyRate || 90);
-  const estTotal = diffDays * dailyRate;
 
   const nightsInput = document.getElementById('checkoutNightsInput');
-  const totalInput = document.getElementById('checkoutStayTotalInput');
+  const discountInput = document.getElementById('checkoutDiscountInput');
   const payStatusSel = document.getElementById('checkoutPaymentStatusInput');
+  const payMethodSel = document.getElementById('checkoutPaymentMethodInput');
   if (nightsInput) nightsInput.value = diffDays;
-  if (totalInput) totalInput.value = estTotal.toFixed(2);
+  if (discountInput) discountInput.value = '0';
   if (payStatusSel) payStatusSel.value = 'Pago';
+  if (payMethodSel) payMethodSel.value = 'Pix';
 
   const imgEl = document.getElementById('checkoutBelongingsImg');
   const noPhotoEl = document.getElementById('checkoutNoPhotoMsg');
@@ -424,16 +687,20 @@ export function openStaffCheckoutModal(docId) {
   if (confirmBox) confirmBox.checked = false;
   if (notesInput) notesInput.value = '';
 
-  refreshCheckoutPixPreview();
+  renderCheckoutExtrasList();
+  recalcCheckoutTotal();
   document.getElementById('modalStaffCheckout')?.classList.remove('hidden');
 }
 
 export function recalcCheckoutTotal() {
   const nights = Math.max(1, Number(document.getElementById('checkoutNightsInput')?.value || 1));
+  const dailyRate = Number(AppState.kennelSettings.dailyRate || 90);
+  const extrasSum = (AppState.checkoutExtras || []).reduce((acc, item) => acc + Number(item.amount || 0), 0);
+  const discount = Math.max(0, Number(document.getElementById('checkoutDiscountInput')?.value || 0));
+  const total = Math.max(0, (nights * dailyRate) + extrasSum - discount);
+
   const totalInput = document.getElementById('checkoutStayTotalInput');
-  if (totalInput) {
-    totalInput.value = (nights * Number(AppState.kennelSettings.dailyRate || 90)).toFixed(2);
-  }
+  if (totalInput) totalInput.value = total.toFixed(2);
   refreshCheckoutPixPreview();
 }
 
@@ -442,8 +709,12 @@ export async function confirmDogCheckout(event) {
   const docId = document.getElementById('checkoutDocId').value;
   const notes = (document.getElementById('checkoutNotesInput')?.value || '').trim();
   const stayNights = Math.max(1, Number(document.getElementById('checkoutNightsInput')?.value || 1));
+  const stayDiscount = Math.max(0, Number(document.getElementById('checkoutDiscountInput')?.value || 0));
+  const extraServices = (AppState.checkoutExtras || []).slice(0, 20).map(e => ({ label: e.label, amount: Number(e.amount) }));
+  const extraServicesTotal = Number(extraServices.reduce((a, b) => a + b.amount, 0).toFixed(2));
   const stayTotal = Math.max(0, Number(document.getElementById('checkoutStayTotalInput')?.value || 0));
   const paymentStatus = document.getElementById('checkoutPaymentStatusInput')?.value || 'Pendente';
+  const paymentMethod = document.getElementById('checkoutPaymentMethodInput')?.value || 'Pix';
   const btn = document.getElementById('btnConfirmCheckout');
   const originalHtml = btn ? btn.innerHTML : 'Confirmar Check-out';
 
@@ -467,12 +738,16 @@ export async function confirmDogCheckout(event) {
       belongingsReturnedConfirmed: true,
       checkoutNotes: notes,
       stayNights,
+      stayDiscount,
+      extraServices,
+      extraServicesTotal,
       stayTotal,
-      paymentStatus
+      paymentStatus,
+      paymentMethod
     });
 
-    SecurityService.logAudit('CHECK-OUT', `Check-out de ${dog?.petName || docId} (${stayNights}d • ${formatBRL(stayTotal)} • ${paymentStatus}) às ${now.toLocaleString('pt-BR')}.`);
-    showToast(`Check-out concluído! Saída registrada em ${now.toLocaleString('pt-BR')}.`, 'success');
+    SecurityService.logAudit('CHECK-OUT', `Check-out de ${dog?.petName || docId} (${stayNights}d • ${formatBRL(stayTotal)} • ${paymentMethod} • ${paymentStatus}).`);
+    showToast(`Check-out concluído! Saída registrada (${paymentMethod}).`, 'success');
     document.getElementById('modalStaffCheckout')?.classList.add('hidden');
   } catch (err) {
     console.error('[Check-out] Erro ao concluir saída:', err);
@@ -533,19 +808,24 @@ export function renderStaffCompletedCheckouts() {
     const pixPayload = buildPixPayloadForDog(dog);
     const waUrl = buildCheckoutWhatsAppUrl(dog, pixPayload);
     const isPaid = dog.paymentStatus === 'Pago';
+    const extrasCount = Array.isArray(dog.extraServices) ? dog.extraServices.length : 0;
     return `
       <article class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1.5">
           <div class="flex items-start justify-between gap-2">
             <h4 class="font-extrabold text-sm text-slate-50">🐶 ${SecurityService.escapeHTML(dog.petName || 'Cão')}</h4>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">Concluído</span>
+            <div class="flex items-center gap-1">
+              ${dog.paymentMethod ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">${SecurityService.escapeHTML(dog.paymentMethod)}</span>` : ''}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">Concluído</span>
+            </div>
           </div>
           <p class="text-[11px] text-slate-400">${SecurityService.escapeHTML(dog.tutorName || '-')} • ${SecurityService.escapeHTML(dog.tutorPhone || '-')}</p>
           <div class="text-[11px] font-mono text-slate-300 space-y-0.5">
             <div><i class="fa-solid fa-right-to-bracket text-emerald-500 w-4"></i>${SecurityService.escapeHTML(formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate))}</div>
             <div><i class="fa-solid fa-door-open text-sky-400 w-4"></i>${SecurityService.escapeHTML(dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO))}</div>
           </div>
-          ${dog.stayTotal ? `
+          ${extrasCount > 0 ? `<div class="text-[10px] text-indigo-400">+ ${extrasCount} serviço(s) extra(s) ${Number(dog.stayDiscount || 0) > 0 ? `• Desc. ${formatBRL(dog.stayDiscount)}` : ''}</div>` : ''}
+          ${dog.stayTotal !== undefined ? `
             <div class="flex items-center justify-between gap-2 pt-1">
               <span class="text-xs font-bold ${isPaid ? 'text-emerald-500' : 'text-amber-500'}">
                 ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1}d • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})
@@ -613,6 +893,9 @@ export function renderTutorPets() {
       } else if (data.status === 'concluido') {
         statusColor = 'bg-sky-500/15 text-sky-400 border-sky-500/40';
         statusText = 'Check-out Concluído';
+      } else if (data.status === 'cancelado') {
+        statusColor = 'bg-slate-800 text-slate-400 border-slate-700';
+        statusText = 'Cancelado';
       }
 
       const vac = renderVaccineBadgesHTML(data.vaccines, data.checkinDate);

@@ -1,6 +1,14 @@
 export const BOSS_ONLY_TABS = ['daycare', 'checkout', 'baths', 'finance', 'team', 'audit'];
 export const ALL_TABS = ['tasks', 'bookings', 'guests', ...BOSS_ONLY_TABS];
 
+function getInitialTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const AppState = {
   currentUser: null,
   tutorUser: null,
@@ -21,6 +29,9 @@ export const AppState = {
   pendingPreCheckins: [],
   completedPreCheckins: [],
 
+  // Serviços extras temporários do modal de Check-out
+  checkoutExtras: [],
+
   // Reservas (agendamentos)
   staffBookings: [],
   staffBookingFilter: 'all',
@@ -30,7 +41,8 @@ export const AppState = {
   searchGuests: '',
   searchBookings: '',
   searchCheckouts: '',
-  finMonthFilter: 'all',
+  finMonthFilter: '',
+  taskDateFilter: getInitialTodayISO(),
 
   // Capacidade do canil, diária e Pix
   kennelSettings: {

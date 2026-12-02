@@ -2,11 +2,11 @@
 
 Este documento acompanha a evolução contínua do **CanilFlow**, registrando o que já foi entregue em produção e as próximas melhorias planejadas para operação, experiência do tutor, segurança, mobile e engenharia.
 
-> **Status atual:** `v2.1.0` em produção ([canilsistema1.web.app](https://canilsistema1.web.app)) • Veja o histórico técnico em [CHANGELOG.md](./CHANGELOG.md).
+> **Status atual:** `v2.2.0` em produção ([canilsistema1.web.app](https://canilsistema1.web.app)) • Veja o histórico técnico em [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
-## ✅ Já Entregue (v1.0 → v2.1)
+## ✅ Já Entregue (v1.0 → v2.2)
 
 - [x] **Core Operacional & RBAC:** Portal do Tutor (SMS Phone Auth), Área da Equipe/ADM, Checklist com foto auditada e trilha de auditoria (`audit_logs`).
 - [x] **IA Gemini Vision (Firebase AI Logic):** Leitura automática de carteirinhas de vacinação + alertas automáticos de vacinas vencidas/próximas do vencimento.
@@ -15,23 +15,17 @@ Este documento acompanha a evolução contínua do **CanilFlow**, registrando o 
 - [x] **Backend Zero-Trust (Cloud Functions v2):** Gestão real de contas Auth da equipe, registro de tokens FCM, geração automática de rotinas de alimentação/medicação no check-in e blindagem total contra sessões anônimas.
 - [x] **Contrato Digital & Assinatura:** Termo de hospedagem v1.0, assinatura em Canvas, contatos de emergência e veterinário.
 - [x] **Financeiro, Pix Offline & Fluxo de Caixa:** Pix Copia e Cola + QR Code 100% local (EMVCo/BCB), controle de despesas, filtro mensal e relatórios em CSV/PDF.
+- [x] **Pronto para Dia 1 (v2.2):** Checklist por data + **Cloud Scheduler diário às 06h** (recorrência automática sem duplicação), ações de cancelar/ver fotos no Pré-Check-in, edição de estadia ativa, **Serviços Extras + Desconto + Forma de Pagamento** (conferência de caixa), **Check-in Rápido** para clientes recorrentes (recepção e portal do tutor).
+- [x] **Segurança & Resiliência (v2.2):** Headers HTTP de segurança (`HSTS`, `CSP`, `X-Frame-Options`, `Permissions-Policy`), **Persistência Offline-First** no Firestore e conformidade **LGPD Art. 18** (portabilidade JSON & anonimização server-side).
 - [x] **Engenharia & Qualidade:** Migração para Vite + Tailwind CSS compilado, modularização em ES Modules, UX com Toasts/Modais customizados e suíte de testes das Firestore Rules.
 
 ---
 
-## 🚀 Próximas Entregas — v2.2 (Operação Avançada & Automação)
+## 🚀 Próximas Entregas — v2.3 (Portal do Tutor, Alertas & Mobile)
 
-- [ ] **`[Operação]` Recorrência Diária Automática (Cloud Scheduler):** Cron job diário às 06h para gerar automaticamente as tarefas de alimentação e medicação de todos os hóspedes com status `ativo` durante estadias de múltiplos dias.
-- [ ] **`[Operação]` Mapa Visual de Boxes (Drag & Drop / Status por Canil):** Grade visual interativa mostrando cada box (*Livre, Ocupado, Em Higienização, Reservado*) com acesso rápido à ficha do pet alocado.
 - [ ] **`[Tutor]` Histórico de Estadias & Recibos no Portal do Tutor:** Permitir que o tutor consulte estadias anteriores, baixe o recibo PDF e visualize o termo assinado diretamente no próprio portal.
-- [ ] **`[Financeiro]` Serviços Extras / Adicionais na Estadia:** Lançamento de itens avulsos durante a hospedagem (*banho extra, táxi dog, tosa higiênica, ração avulsa*) somados automaticamente no fechamento do check-out.
 - [ ] **`[Alertas]` Lembretes Automáticos de Vacina Vencendo:** Envio automático de notificação Push / link WhatsApp 15 dias antes do vencimento de V8/V10, Raiva ou Gripe de clientes recorrentes.
-
----
-
-## 📱 Médio Prazo — v2.3 (Mobile, Offline-First & Escalabilidade)
-
-- [ ] **`[PWA / Mobile]` Modo Offline-First com Fila de Sincronização:** Persistência local do Firestore (`persistentLocalCache`) para a equipe operar o checklist mesmo em áreas do canil com sinal fraco de Wi-Fi/4G.
+- [ ] **`[Auth]` Login Alternativo para Tutores (Google / E-mail):** Reduzir dependência e custo de SMS (Phone Auth) oferecendo opção gratuita complementar de acesso ao Portal do Tutor.
 - [ ] **`[Android]` Build & Assinatura do App Nativo (Capacitor):** Integração nativa de câmera, notificações push Android (FCM) e fluxo de publicação na Play Store / distribuição interna.
 - [ ] **`[Performance]` Code-Splitting & Lazy Loading (Vite):** Separar chunks por módulo (Portal do Tutor, Painel Equipe, Financeiro/QR Code, IA) para reduzir o bundle inicial abaixo de 300 KB.
 - [ ] **`[UX]` Galeria de Fotos da Estadia (Álbum do Pet):** Agrupamento automático das fotos do Diário por estadia com botão de download em pacote para o tutor.

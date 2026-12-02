@@ -390,6 +390,57 @@ export async function submitPreCheckin(event) {
   }
 }
 
+export function populateTutorPreCheckinAutofill() {
+  const box = document.getElementById('preCheckinSavedPetBox');
+  const sel = document.getElementById('preCheckinSavedPetSelect');
+  if (!box || !sel) return;
+
+  const saved = [...(AppState.tutorPreCheckins || []), ...(AppState.tutorPets || [])].filter(p => p.petName);
+  const uniqueMap = new Map();
+  saved.forEach(p => {
+    const key = p.petName.trim().toLowerCase();
+    if (!uniqueMap.has(key)) uniqueMap.set(key, p);
+  });
+  const list = Array.from(uniqueMap.values());
+
+  if (!AppState.tutorUser || list.length === 0) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  sel.innerHTML = '<option value="">Selecione um pet salvo para preencher automaticamente...</option>' +
+    list.map((p, idx) => `<option value="${idx}">🐶 ${p.petName} (${p.petBreed || 'Sem raça'})</option>`).join('');
+  sel._savedList = list;
+  box.classList.remove('hidden');
+}
+
+export function applyTutorSavedPetToPreCheckin(idxStr) {
+  const sel = document.getElementById('preCheckinSavedPetSelect');
+  const p = sel?._savedList?.[Number(idxStr)];
+  if (!p) return;
+
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+  setVal('prePetName', p.petName);
+  setVal('prePetBreed', p.petBreed);
+  setVal('preTutorName', p.tutorName || p.respName);
+  setVal('preTutorPhone', p.tutorPhone || p.respPhone || AppState.tutorUser?.phoneNumber);
+  setVal('preSociability', p.sociability);
+  setVal('preCareNotes', p.careNotes);
+  setVal('preEmergencyContact', p.emergencyContact);
+  setVal('preVetContact', p.vetContact);
+  setVal('preFeedingTimes', p.feedingTimes);
+  setVal('preFeedingPortion', p.feedingPortion);
+  setVal('preMedicationNotes', p.medicationNotes);
+  setVal('preMedicationSchedule', p.medicationSchedule);
+  setVal('manualV8Date', p.vaccines?.v8 || p.vacV10);
+  setVal('manualRabiesDate', p.vaccines?.rabies || p.vacRabia);
+  setVal('manualFluDate', p.vaccines?.flu || p.vacGripe);
+  setVal('manualDewormingDate', p.vaccines?.deworming || p.vacVermifugo);
+  setVal('manualFleaDate', p.vaccines?.flea || p.vacAntipulgas);
+  refreshPreCheckinVaccineAlerts();
+  showToast(`Dados de ${p.petName} preenchidos! Confira a data de entrada e vacinas.`, 'info');
+}
+
 export function initAuthObserver() {
   const phoneFormEl = document.getElementById('tutorSmsPhoneForm');
   if (phoneFormEl) phoneFormEl.addEventListener('submit', sendTutorSmsCode);

@@ -485,3 +485,71 @@ test('Coleção expenses (despesas) é estritamente restrita ao Chefe/ADM', asyn
     })
   );
 });
+
+// =============================================================================
+// 7. v2.2: CANCELAMENTO DE PRÉ-CHECKIN, EXTRAS/FORMA PGTO & BLOQUEIO PÓS-FECHAMENTO
+// =============================================================================
+test('Staff pode cancelar pré-check-in pendente e lançar extras/forma no check-out, mas NÃO altera após concluído', async () => {
+  const dbStaff = staffContext().firestore();
+  const dbBoss = bossContext().firestore();
+
+  // 1) Staff cria pré-check-in pendente (Check-in Rápido) e depois cancela
+  const cancelRef = doc(dbStaff, ...BASE, 'pre_checkins', 'pre-cancel-1');
+  await assertSucceeds(
+    setDoc(cancelRef, {
+      petName: 'Bidu',
+      petBreed: 'Beagle',
+      tutorName: 'João',
+      tutorPhone: '(61) 98888-2222',
+      checkinDate: '2026-12-05',
+      status: 'pendente',
+      lgpdConsent: true,
+      tutorUid: null
+    })
+  );
+  await assertSucceeds(
+    updateDoc(cancelRef, {
+      status: 'cancelado',
+      cancelReason: 'Desistência do responsável',
+      cancelledAt: new Date().toISOString(),
+      cancelledBy: 'func01'
+    })
+  );
+  // Staff comum NÃO pode reabrir ou alterar um pré-check-in já cancelado
+  await assertFails(updateDoc(cancelRef, { status: 'ativo' }));
+
+  // 2) Check-out com serviços extras, desconto e forma de pagamento
+  const stayRef = doc(dbStaff, ...BASE, 'pre_checkins', 'pre-stay-2');
+  await assertSucceeds(
+    setDoc(stayRef, {
+      petName: 'Mel',
+      petBreed: 'Shih Tzu',
+      tutorName: 'Carla',
+      tutorPhone: '(61) 97777-3333',
+      checkinDate: '2026-12-02',
+      status: 'pendente',
+      lgpdConsent: true,
+      tutorUid: null
+    })
+  );
+  await assertSucceeds(updateDoc(stayRef, { status: 'ativo', canil: 'Canil 04' }));
+  await assertSucceeds(
+    updateDoc(stayRef, {
+      status: 'concluido',
+      stayNights: 3,
+      extraServices: [{ label: 'Banho de Saída', amount: 60 }],
+      extraServicesTotal: 60,
+      stayDiscount: 20,
+      stayTotal: 310,
+      paymentMethod: 'Pix',
+      paymentStatus: 'Pago',
+      belongingsReturnedConfirmed: true
+    })
+  );
+
+  // Staff comum NÃO pode adulterar o financeiro após status == concluido
+  await assertFails(updateDoc(stayRef, { stayTotal: 0, paymentStatus: 'Pendente' }));
+
+  // Chefe PODE ajustar status de pagamento após concluído
+  await assertSucceeds(updateDoc(doc(dbBoss, ...BASE, 'pre_checkins', 'pre-stay-2'), { paymentStatus: 'Pendente' }));
+});

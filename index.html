@@ -299,9 +299,14 @@
 
     <!-- SECÇÃO: Chegadas Pendentes -->
     <section class="space-y-3">
-      <h3 class="text-lg font-extrabold text-slate-100 flex items-center gap-2">
-        <i class="fa-solid fa-bell text-emerald-500"></i>Chegadas Pendentes
-      </h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-lg font-extrabold text-slate-100 flex items-center gap-2">
+          <i class="fa-solid fa-bell text-emerald-500"></i>Chegadas Pendentes
+        </h3>
+        <button type="button" onclick="openQuickReturningCheckinModal()" class="px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-bold transition cursor-pointer">
+          <i class="fa-solid fa-bolt mr-1.5"></i>Check-in Rápido (Cliente Cadastrado)
+        </button>
+      </div>
       <div id="staffPendingCheckins" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <p class="text-slate-400 text-sm col-span-full">A carregar chegadas pendentes...</p>
       </div>
@@ -363,13 +368,27 @@
       </div>
     </div>
 
-    <!-- ABA 1: TAREFAS -->
+    <!-- ABA 1: TAREFAS (COM FILTRO POR DATA E ROTINA DIÁRIA) -->
     <section id="tabContentTasks" class="space-y-4">
-      <div class="flex flex-wrap gap-1.5">
-        <button type="button" onclick="setTaskFilter('all')" data-filter="all" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white cursor-pointer">Todas</button>
-        <button type="button" onclick="setTaskFilter('pending')" data-filter="pending" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Pendentes</button>
-        <button type="button" onclick="setTaskFilter('mine')" data-filter="mine" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Minhas Tarefas</button>
-        <button type="button" onclick="setTaskFilter('completed')" data-filter="completed" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Concluídas</button>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="setTaskFilter('all')" data-filter="all" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white cursor-pointer">Todas</button>
+          <button type="button" onclick="setTaskFilter('pending')" data-filter="pending" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Pendentes</button>
+          <button type="button" onclick="setTaskFilter('mine')" data-filter="mine" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Minhas Tarefas</button>
+          <button type="button" onclick="setTaskFilter('completed')" data-filter="completed" class="task-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 cursor-pointer">Concluídas</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+            <button type="button" onclick="setTaskDateQuick('today')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer">Hoje</button>
+            <button type="button" onclick="setTaskDateQuick('yesterday')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-slate-100 cursor-pointer">Ontem</button>
+            <button type="button" onclick="setTaskDateQuick('all')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-slate-100 cursor-pointer">Histórico</button>
+            <input type="date" id="taskDateFilterInput" onchange="setTaskDateFilter(this.value)" class="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-100 outline-none" />
+          </div>
+          <button type="button" id="btnGenerateTodayRoutine" onclick="triggerTodayRoutineGeneration()" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer" title="Gera automaticamente as tarefas de alimentação e medicação de hoje para todos os hóspedes ativos (sem duplicar)">
+            <i class="fa-solid fa-arrows-rotate mr-1.5"></i>Gerar Rotina de Hoje
+          </button>
+        </div>
       </div>
       <div id="tasksGridContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
@@ -467,6 +486,12 @@
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">A Receber (Pendentes)</div><div id="finPendingTotal" class="text-2xl font-bold text-amber-500">R$ 0,00</div></div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Despesas (Saídas)</div><div id="finExpensesTotal" class="text-2xl font-bold text-rose-500">R$ 0,00</div></div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 mb-1">Saldo Líquido</div><div id="finNetBalance" class="text-2xl font-bold text-emerald-400">R$ 0,00</div></div>
+      </div>
+
+      <!-- Conferência de Caixa por Forma de Pagamento -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400"><i class="fa-solid fa-cash-register text-emerald-400 mr-1.5"></i>Entradas Confirmadas por Forma de Pagamento</div>
+        <div id="finPaymentMethodsBreakdown" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
       </div>
 
       <!-- Configuração Pix (Offline EMVCo — zero serviços terceiros) -->
@@ -607,6 +632,10 @@
         </div>
 
         <form onsubmit="submitPreCheckin(event); return false;" class="space-y-4">
+          <div id="preCheckinSavedPetBox" class="hidden p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 space-y-1.5">
+            <label class="block text-[11px] font-bold text-emerald-800 dark:text-emerald-300"><i class="fa-solid fa-bolt mr-1"></i>Cliente Recorrente — Reutilizar Pet Cadastrado</label>
+            <select id="preCheckinSavedPetSelect" onchange="applyTutorSavedPetToPreCheckin(this.value)" class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-slate-700 text-xs text-gray-900 dark:text-slate-100 outline-none"></select>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input type="text" id="prePetName" required placeholder="Nome do Cão *" class="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-sm text-gray-900 dark:text-slate-100 w-full outline-none focus:border-emerald-500" />
             <input type="text" id="prePetBreed" required placeholder="Raça/Porte *" class="px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-700 text-sm text-gray-900 dark:text-slate-100 w-full outline-none focus:border-emerald-500" />
@@ -827,18 +856,49 @@
             </div>
           </div>
 
-          <!-- Fechamento Financeiro Automático + Pix QR Code Offline -->
-          <div class="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800">
+          <!-- Fechamento Financeiro Automático + Serviços Extras + Desconto + Forma de Pagamento + Pix -->
+          <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-400"><i class="fa-solid fa-cart-plus mr-1"></i>Serviços Extras / Adicionais</span>
+              <div class="flex flex-wrap gap-1">
+                <button type="button" onclick="addCheckoutExtra('Banho de Saída', 60)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer">+ Banho R$60</button>
+                <button type="button" onclick="addCheckoutExtra('Táxi Dog', 40)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer">+ Táxi R$40</button>
+                <button type="button" onclick="addCheckoutExtra('Tosa Higiênica', 35)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer">+ Tosa R$35</button>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="checkoutExtraLabelInput" placeholder="Outro serviço (ex: Ração Extra)" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 outline-none" />
+              <input type="number" id="checkoutExtraAmountInput" min="0" step="0.50" placeholder="R$" class="w-20 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100 outline-none" />
+              <button type="button" onclick="addCheckoutExtra()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer">+</button>
+            </div>
+            <div id="checkoutExtrasList" class="space-y-1.5"></div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800">
             <div>
               <label class="block text-[10px] font-bold text-slate-400 mb-1">Diárias</label>
               <input type="number" id="checkoutNightsInput" min="1" value="1" oninput="recalcCheckoutTotal()" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100 outline-none" />
             </div>
             <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-1">Total (R$)</label>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">Desconto (R$)</label>
+              <input type="number" id="checkoutDiscountInput" min="0" step="0.50" value="0" oninput="recalcCheckoutTotal()" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-amber-400 outline-none" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">Total Final (R$)</label>
               <input type="number" id="checkoutStayTotalInput" min="0" step="0.01" value="0" oninput="refreshCheckoutPixPreview()" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-emerald-400 font-bold outline-none" />
             </div>
             <div>
-              <label class="block text-[10px] font-bold text-slate-400 mb-1">Pagamento</label>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">Forma Pgto</label>
+              <select id="checkoutPaymentMethodInput" onchange="refreshCheckoutPixPreview()" class="w-full px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 outline-none">
+                <option value="Pix">Pix</option>
+                <option value="Cartão Crédito">Cartão Crédito</option>
+                <option value="Cartão Débito">Cartão Débito</option>
+                <option value="Dinheiro">Dinheiro</option>
+                <option value="Pacote">Pacote</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">Status do Pagamento</label>
               <select id="checkoutPaymentStatusInput" class="w-full px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 outline-none">
                 <option value="Pago">Pago</option>
                 <option value="Pendente">Pendente</option>
@@ -1047,14 +1107,18 @@
               <select id="newTaskPetSelect" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500"><option value="">Geral</option></select>
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-3 gap-3">
             <div>
               <label class="block text-[11px] font-bold text-slate-400 mb-1">Atribuir a *</label>
-              <select id="newTaskAssignee" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500"></select>
+              <select id="newTaskAssignee" required class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500"></select>
             </div>
             <div>
-              <label class="block text-[11px] font-bold text-slate-400 mb-1">Horário Limite *</label>
-              <input type="time" id="newTaskTime" required value="09:00" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" />
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Data *</label>
+              <input type="date" id="newTaskDate" required class="w-full px-2.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Horário *</label>
+              <input type="time" id="newTaskTime" required value="09:00" class="w-full px-2.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-500" />
             </div>
           </div>
           <button id="btnSubmitNewTask" type="submit" class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition cursor-pointer">
@@ -1211,6 +1275,103 @@
     </div>
   </div>
 
+  <!-- MODAL: CHECK-IN RÁPIDO PARA CLIENTE RECORRENTE -->
+  <div id="modalQuickReturningCheckin" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm overflow-y-auto">
+    <div class="min-h-full flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-400">Cliente Recorrente</span>
+            <h3 class="text-lg font-extrabold text-slate-50">Check-in Rápido</h3>
+          </div>
+          <button type="button" onclick="closeModal('modalQuickReturningCheckin')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <form onsubmit="submitQuickReturningCheckin(event); return false;" class="space-y-4">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">Selecionar Hóspede Cadastrado *</label>
+            <select id="quickClientSelect" required onchange="onQuickClientChange()" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-indigo-500"></select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Data Entrada *</label>
+              <input type="date" id="quickCheckinDate" required onchange="onQuickClientChange()" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Prev. Saída (Opcional)</label>
+              <input type="date" id="quickCheckoutDate" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+          </div>
+          <div id="quickClientPreviewBox" class="p-3.5 rounded-xl bg-slate-950 border border-slate-800"></div>
+          <button id="btnSubmitQuickCheckin" type="submit" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg cursor-pointer">
+            Continuar para Check-in <i class="fa-solid fa-arrow-right ml-1"></i>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDITAR ESTADIA ATIVA (TROCAR BOX / PRORROGAR / ROTINA) -->
+  <div id="modalEditActiveStay" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm overflow-y-auto">
+    <div class="min-h-full flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 my-6">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <h3 id="editStayDogTitle" class="text-base font-extrabold text-slate-50">Editar Estadia</h3>
+          <button type="button" onclick="closeModal('modalEditActiveStay')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <form onsubmit="submitEditActiveStay(event); return false;" class="space-y-3.5">
+          <input type="hidden" id="editStayDocId" />
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Box / Canil</label>
+              <select id="editStayCanilSelect" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Previsão de Saída</label>
+              <input type="date" id="editStayCheckoutDate" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Horários Ração</label>
+              <input type="text" id="editStayFeedingTimes" placeholder="08:00, 18:00" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Porção / Ração</label>
+              <input type="text" id="editStayFeedingPortion" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Medicação</label>
+              <input type="text" id="editStayMedicationNotes" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Horários Medicação</label>
+              <input type="text" id="editStayMedicationSchedule" placeholder="09:00, 21:00" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Emergência</label>
+              <input type="text" id="editStayEmergencyContact" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 mb-1">Veterinário</label>
+              <input type="text" id="editStayVetContact" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">Observações / Cuidados</label>
+            <textarea id="editStayCareNotes" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none"></textarea>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs shadow-lg cursor-pointer">
+            Salvar Alterações da Estadia
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: SEGURANÇA, FIREBASE AI LOGIC & APP CHECK (ITEM 7) -->
   <div id="modalSecurityInfo" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm overflow-y-auto">
     <div class="min-h-full flex items-center justify-center p-4">
@@ -1235,10 +1396,17 @@
         </div>
         <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
           <div>
-            <p class="text-xs font-bold text-emerald-400"><i class="fa-solid fa-server mr-1.5"></i>Backend Zero-Trust (Cloud Functions)</p>
-            <p class="text-[11px] text-slate-400 mt-0.5">Criação de logins da equipe, registro de tokens Push FCM (<code class="text-slate-200">vapidKey</code>) e rotinas automáticas executados com validação server-side.</p>
+            <p class="text-xs font-bold text-emerald-400"><i class="fa-solid fa-server mr-1.5"></i>Backend Zero-Trust &amp; LGPD (Art. 18)</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Auth da equipe, Push FCM, Cron diário 06h e exportação/anonimização LGPD com validação server-side + HTTP Headers (HSTS/CSP).</p>
           </div>
           <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[10px] font-extrabold uppercase flex-shrink-0">Blindado</span>
+        </div>
+        <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-amber-400"><i class="fa-solid fa-wifi mr-1.5"></i>Persistência Offline-First</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Cache local persistente do Firestore para operação contínua em áreas do canil com sinal fraco.</p>
+          </div>
+          <span id="offlineCacheStatusBadge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[10px] font-extrabold uppercase flex-shrink-0">Ativo</span>
         </div>
         <p class="text-[11px] text-slate-400">Dica de produção: restrinja a API Key Web por HTTP Referrer (<code class="text-slate-200">https://canilsistema1.web.app/*</code>) no Google Cloud Console.</p>
       </div>
