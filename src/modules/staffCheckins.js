@@ -103,7 +103,6 @@ export function renderStaffPendingCheckins() {
     const docButtons = [];
     if (data.vaccineCoverPhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.vaccineCoverPhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-id-card mr-1"></i>Capa</button>`);
     if (data.vaccinePhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.vaccinePhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-syringe mr-1"></i>Carteirinha</button>`);
-    if (data.signaturePhotoUrl) docButtons.push(`<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(data.signaturePhotoUrl)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-400 text-[10px] font-bold cursor-pointer"><i class="fa-solid fa-file-signature mr-1"></i>Assinatura</button>`);
 
     return `
       <article class="bg-slate-900 rounded-2xl p-5 border ${vac.report.overall === 'expired' ? 'border-rose-500/50' : 'border-slate-800'} shadow-sm flex flex-col justify-between gap-4">
@@ -476,7 +475,6 @@ export function renderStaffActiveGuests() {
 
           <div class="text-[11px] text-slate-400 font-mono flex flex-wrap items-center justify-between gap-2">
             <span><i class="fa-solid fa-right-to-bracket text-emerald-500 mr-1.5"></i>${SecurityService.escapeHTML(checkinStr)}${dog.checkoutDatePlanned ? ` • Prev. saída ${SecurityService.escapeHTML(formatDateBR(dog.checkoutDatePlanned))}` : ''}</span>
-            ${dog.signaturePhotoUrl ? `<button type="button" onclick="openPhotoLightbox('${SecurityService.escapeHTML(dog.signaturePhotoUrl)}')" class="text-[10px] font-sans font-bold text-indigo-400 hover:underline cursor-pointer"><i class="fa-solid fa-file-signature mr-1"></i>Assinatura</button>` : ''}
           </div>
 
           ${vac.html}
@@ -617,6 +615,13 @@ export async function refreshCheckoutPixPreview() {
   const codeInput = document.getElementById('checkoutPixCodeInput');
   if (!box || !qrImg || !codeInput) return;
 
+  if (!AppState.isBoss()) {
+    box.classList.add('hidden');
+    codeInput.value = '';
+    qrImg.src = '';
+    return;
+  }
+
   const docId = document.getElementById('checkoutDocId')?.value;
   const amount = Number(document.getElementById('checkoutStayTotalInput')?.value || 0);
   const method = document.getElementById('checkoutPaymentMethodInput')?.value || 'Pix';
@@ -687,12 +692,20 @@ export function openStaffCheckoutModal(docId) {
   if (confirmBox) confirmBox.checked = false;
   if (notesInput) notesInput.value = '';
 
+  const isBoss = AppState.isBoss();
+  document.getElementById('checkoutFinancialWrapper')?.classList.toggle('hidden', !isBoss);
+
   renderCheckoutExtrasList();
-  recalcCheckoutTotal();
+  if (isBoss) {
+    recalcCheckoutTotal();
+  } else {
+    document.getElementById('checkoutPixPreviewBox')?.classList.add('hidden');
+  }
   document.getElementById('modalStaffCheckout')?.classList.remove('hidden');
 }
 
 export function recalcCheckoutTotal() {
+  if (!AppState.isBoss()) return;
   const nights = Math.max(1, Number(document.getElementById('checkoutNightsInput')?.value || 1));
   const dailyRate = Number(AppState.kennelSettings.dailyRate || 90);
   const extrasSum = (AppState.checkoutExtras || []).reduce((acc, item) => acc + Number(item.amount || 0), 0);
@@ -706,15 +719,16 @@ export function recalcCheckoutTotal() {
 
 export async function confirmDogCheckout(event) {
   event.preventDefault();
+  const isBoss = AppState.isBoss();
   const docId = document.getElementById('checkoutDocId').value;
   const notes = (document.getElementById('checkoutNotesInput')?.value || '').trim();
   const stayNights = Math.max(1, Number(document.getElementById('checkoutNightsInput')?.value || 1));
-  const stayDiscount = Math.max(0, Number(document.getElementById('checkoutDiscountInput')?.value || 0));
-  const extraServices = (AppState.checkoutExtras || []).slice(0, 20).map(e => ({ label: e.label, amount: Number(e.amount) }));
-  const extraServicesTotal = Number(extraServices.reduce((a, b) => a + b.amount, 0).toFixed(2));
-  const stayTotal = Math.max(0, Number(document.getElementById('checkoutStayTotalInput')?.value || 0));
-  const paymentStatus = document.getElementById('checkoutPaymentStatusInput')?.value || 'Pendente';
-  const paymentMethod = document.getElementById('checkoutPaymentMethodInput')?.value || 'Pix';
+  const stayDiscount = isBoss ? Math.max(0, Number(document.getElementById('checkoutDiscountInput')?.value || 0)) : 0;
+  const extraServices = isBoss ? (AppState.checkoutExtras || []).slice(0, 20).map(e => ({ label: e.label, amount: Number(e.amount) })) : [];
+  const extraServicesTotal = isBoss ? Number(extraServices.reduce((a, b) => a + b.amount, 0).toFixed(2)) : 0;
+  const stayTotal = isBoss ? Math.max(0, Number(document.getElementById('checkoutStayTotalInput')?.value || 0)) : 0;
+  const paymentStatus = isBoss ? (document.getElementById('checkoutPaymentStatusInput')?.value || 'Pendente') : 'Pendente';
+  const paymentMethod = isBoss ? (document.getElementById('checkoutPaymentMethodInput')?.value || 'Pix') : '';
   const btn = document.getElementById('btnConfirmCheckout');
   const originalHtml = btn ? btn.innerHTML : 'Confirmar Check-out';
 
@@ -729,7 +743,7 @@ export async function confirmDogCheckout(event) {
   try {
     const now = new Date();
     const docRef = doc(db, ...DATA_PATH, 'pre_checkins', docId);
-    await updateDoc(docRef, {
+    const updatePayload = {
       status: 'concluido',
       checkoutCompletedAt: serverTimestamp(),
       checkoutCompletedAtISO: now.toISOString(),
@@ -738,16 +752,25 @@ export async function confirmDogCheckout(event) {
       belongingsReturnedConfirmed: true,
       checkoutNotes: notes,
       stayNights,
-      stayDiscount,
-      extraServices,
-      extraServicesTotal,
-      stayTotal,
-      paymentStatus,
-      paymentMethod
-    });
+      paymentStatus
+    };
+    if (isBoss) {
+      updatePayload.stayDiscount = stayDiscount;
+      updatePayload.extraServices = extraServices;
+      updatePayload.extraServicesTotal = extraServicesTotal;
+      updatePayload.stayTotal = stayTotal;
+      updatePayload.paymentMethod = paymentMethod;
+    }
 
-    SecurityService.logAudit('CHECK-OUT', `Check-out de ${dog?.petName || docId} (${stayNights}d • ${formatBRL(stayTotal)} • ${paymentMethod} • ${paymentStatus}).`);
-    showToast(`Check-out concluído! Saída registrada (${paymentMethod}).`, 'success');
+    await updateDoc(docRef, updatePayload);
+
+    SecurityService.logAudit(
+      'CHECK-OUT',
+      isBoss
+        ? `Check-out de ${dog?.petName || docId} (${stayNights}d • ${formatBRL(stayTotal)} • ${paymentMethod} • ${paymentStatus}).`
+        : `Check-out operacional de ${dog?.petName || docId} (${stayNights}d • pertences devolvidos).`
+    );
+    showToast(isBoss ? `Check-out concluído! Saída registrada (${paymentMethod}).` : 'Check-out concluído e pertences confirmados!', 'success');
     document.getElementById('modalStaffCheckout')?.classList.add('hidden');
   } catch (err) {
     console.error('[Check-out] Erro ao concluir saída:', err);
@@ -805,8 +828,8 @@ export function renderStaffCompletedCheckouts() {
 
   const isBoss = AppState.isBoss();
   container.innerHTML = list.slice(0, 18).map(dog => {
-    const pixPayload = buildPixPayloadForDog(dog);
-    const waUrl = buildCheckoutWhatsAppUrl(dog, pixPayload);
+    const pixPayload = isBoss ? buildPixPayloadForDog(dog) : '';
+    const waUrl = buildCheckoutWhatsAppUrl(dog, pixPayload, isBoss);
     const isPaid = dog.paymentStatus === 'Pago';
     const extrasCount = Array.isArray(dog.extraServices) ? dog.extraServices.length : 0;
     return `
@@ -815,7 +838,7 @@ export function renderStaffCompletedCheckouts() {
           <div class="flex items-start justify-between gap-2">
             <h4 class="font-extrabold text-sm text-slate-50">🐶 ${SecurityService.escapeHTML(dog.petName || 'Cão')}</h4>
             <div class="flex items-center gap-1">
-              ${dog.paymentMethod ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">${SecurityService.escapeHTML(dog.paymentMethod)}</span>` : ''}
+              ${isBoss && dog.paymentMethod ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">${SecurityService.escapeHTML(dog.paymentMethod)}</span>` : ''}
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">Concluído</span>
             </div>
           </div>
@@ -824,27 +847,27 @@ export function renderStaffCompletedCheckouts() {
             <div><i class="fa-solid fa-right-to-bracket text-emerald-500 w-4"></i>${SecurityService.escapeHTML(formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate))}</div>
             <div><i class="fa-solid fa-door-open text-sky-400 w-4"></i>${SecurityService.escapeHTML(dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO))}</div>
           </div>
-          ${extrasCount > 0 ? `<div class="text-[10px] text-indigo-400">+ ${extrasCount} serviço(s) extra(s) ${Number(dog.stayDiscount || 0) > 0 ? `• Desc. ${formatBRL(dog.stayDiscount)}` : ''}</div>` : ''}
-          ${dog.stayTotal !== undefined ? `
+          ${isBoss && extrasCount > 0 ? `<div class="text-[10px] text-indigo-400">+ ${extrasCount} serviço(s) extra(s) ${Number(dog.stayDiscount || 0) > 0 ? `• Desc. ${formatBRL(dog.stayDiscount)}` : ''}</div>` : ''}
+          ${isBoss && dog.stayTotal !== undefined ? `
             <div class="flex items-center justify-between gap-2 pt-1">
               <span class="text-xs font-bold ${isPaid ? 'text-emerald-500' : 'text-amber-500'}">
                 ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1}d • ${SecurityService.escapeHTML(dog.paymentStatus || 'Pendente')})
               </span>
-              ${isBoss ? `
-                <button type="button" onclick="toggleCheckoutPaymentStatus('${dog.id}', '${isPaid ? 'Pendente' : 'Pago'}')" class="px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${isPaid ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700' : 'bg-emerald-600 border-emerald-500 text-white hover:bg-emerald-500'}">
-                  ${isPaid ? 'Marcar Pendente' : 'Confirmar Pgto'}
-                </button>
-              ` : ''}
+              <button type="button" onclick="toggleCheckoutPaymentStatus('${dog.id}', '${isPaid ? 'Pendente' : 'Pago'}')" class="px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${isPaid ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700' : 'bg-emerald-600 border-emerald-500 text-white hover:bg-emerald-500'}">
+                ${isPaid ? 'Marcar Pendente' : 'Confirmar Pgto'}
+              </button>
             </div>
           ` : ''}
         </div>
         <div class="pt-2.5 border-t border-slate-800 flex gap-2">
           <a href="${SecurityService.escapeHTML(waUrl)}" target="_blank" rel="noopener noreferrer" class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold text-center transition">
-            <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp${pixPayload && !isPaid ? ' + Pix' : ''}
+            <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp${isBoss && pixPayload && !isPaid ? ' + Pix' : ''}
           </a>
-          <button type="button" onclick="printCheckoutReceipt('${dog.id}')" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-bold transition cursor-pointer" title="Comprovante PDF">
-            <i class="fa-solid fa-file-pdf text-rose-400 mr-1"></i>PDF
-          </button>
+          ${isBoss ? `
+            <button type="button" onclick="printCheckoutReceipt('${dog.id}')" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-bold transition cursor-pointer" title="Comprovante PDF">
+              <i class="fa-solid fa-file-pdf text-rose-400 mr-1"></i>PDF
+            </button>
+          ` : ''}
         </div>
       </article>
     `;
@@ -852,6 +875,7 @@ export function renderStaffCompletedCheckouts() {
 }
 
 export async function printCheckoutReceipt(docId) {
+  if (!AppState.isBoss()) return;
   const dog = (AppState.completedPreCheckins || []).find(d => d.id === docId);
   if (!dog) return;
   const pixPayload = buildPixPayloadForDog(dog);

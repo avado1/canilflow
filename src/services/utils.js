@@ -254,23 +254,23 @@ export function renderVaccineBadgesHTML(vaccines = {}, referenceDateISO = '') {
 // =============================================================================
 // ITEM 3 & ITEM 10: COMPROVANTE WHATSAPP + PIX + EXTRAS/DESCONTO + CSV / PDF
 // =============================================================================
-export function buildCheckoutWhatsAppUrl(dog, pixPayload = '') {
+export function buildCheckoutWhatsAppUrl(dog, pixPayload = '', includeFinancial = true) {
   const digits = (dog.tutorPhoneE164 || dog.tutorPhone || '').replace(/\D/g, '');
   const fullDigits = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
   const checkinStr = formatDateTimeBR(dog.checkinCompletedAt || dog.checkinDate);
   const checkoutStr = dog.checkoutCompletedAtStr || formatDateTimeBR(dog.checkoutCompletedAtISO);
   const methodTag = dog.paymentMethod ? ` • ${dog.paymentMethod}` : '';
   const extras = Array.isArray(dog.extraServices) ? dog.extraServices : [];
-  const extrasLines = extras.length
+  const extrasLines = includeFinancial && extras.length
     ? `\n➕ *Serviços Extras:* ${extras.map(e => `${e.label} (${formatBRL(e.amount)})`).join(', ')}`
     : '';
-  const discountLine = Number(dog.stayDiscount || 0) > 0
+  const discountLine = includeFinancial && Number(dog.stayDiscount || 0) > 0
     ? `\n🏷️ *Desconto:* - ${formatBRL(dog.stayDiscount)}`
     : '';
-  const stayLine = dog.stayTotal !== undefined
+  const stayLine = includeFinancial && dog.stayTotal !== undefined
     ? `\n💰 *Total Final:* ${formatBRL(dog.stayTotal)} (${dog.stayNights || 1} diária(s) • ${dog.paymentStatus || 'Pendente'}${methodTag})`
     : '';
-  const pixLine = pixPayload && dog.paymentStatus !== 'Pago' ? `\n\n📲 *Pix Copia e Cola:*\n${pixPayload}` : '';
+  const pixLine = includeFinancial && pixPayload && dog.paymentStatus !== 'Pago' ? `\n\n📲 *Pix Copia e Cola:*\n${pixPayload}` : '';
   const notesLine = dog.checkoutNotes ? `\n📝 *Observações:* ${dog.checkoutNotes}` : '';
 
   const text = `🐾 *CanilFlow — Comprovante de Check-out*\n\nOlá, ${dog.tutorName || 'Tutor'}!\nConfirmamos a saída de *${dog.petName || 'seu pet'}*.\n\n📥 *Entrada:* ${checkinStr}\n📤 *Saída:* ${checkoutStr}\n🎒 *Pertences:* Devolução conferida e confirmada ✅${extrasLines}${discountLine}${stayLine}${notesLine}${pixLine}\n\nObrigado pela confiança! Esperamos revê-los em breve 🐶💚`;

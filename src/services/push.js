@@ -73,6 +73,52 @@ export async function triggerPwaInstall() {
   }
 }
 
+export async function syncPushButtonUI() {
+  const pairs = [
+    { btn: document.getElementById('btnNotifyPermission'), label: document.getElementById('notifyBtnLabel') },
+    { btn: document.getElementById('btnTutorNotifyPermission'), label: document.getElementById('tutorNotifyBtnLabel') }
+  ];
+  const baseClasses = 'px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer';
+
+  // 1) App Nativo (Android APK via Capacitor): NUNCA ocultar porque WebView não tem window.Notification
+  if (Capacitor.isNativePlatform()) {
+    let status = 'prompt';
+    try {
+      const perm = await PushNotifications.checkPermissions();
+      status = perm?.receive || 'prompt';
+    } catch (_) {}
+    pairs.forEach(({ btn, label }) => {
+      if (!btn || !label) return;
+      btn.classList.remove('hidden');
+      if (status === 'granted') {
+        btn.className = `${baseClasses} text-emerald-500`;
+        label.textContent = 'Alertas Ativos';
+      } else if (status === 'denied') {
+        btn.className = `${baseClasses} text-rose-500`;
+        label.textContent = 'Alertas Bloq.';
+      } else {
+        btn.className = `${baseClasses} text-amber-500`;
+        label.textContent = 'Ativar Alertas';
+      }
+    });
+    return;
+  }
+
+  // 2) iPhone/iPad fora do modo instalado (Safari): manter visível para abrir o guia de instalação PWA
+  if (isIOSDevice() && !isStandalonePWA()) {
+    pairs.forEach(({ btn, label }) => {
+      if (!btn || !label) return;
+      btn.classList.remove('hidden');
+      btn.className = `${baseClasses} text-amber-500`;
+      label.textContent = 'Ativar Alertas';
+    });
+    return;
+  }
+
+  // 3) Web / Android Chrome / iPhone PWA instalado
+  NotificationService.updateButtonUI();
+}
+
 function setNativeNotifyButtonsActive(active) {
   const pairs = [
     { btn: document.getElementById('btnNotifyPermission'), label: document.getElementById('notifyBtnLabel') },
@@ -81,6 +127,7 @@ function setNativeNotifyButtonsActive(active) {
   const baseClasses = 'px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer';
   pairs.forEach(({ btn, label }) => {
     if (!btn || !label) return;
+    btn.classList.remove('hidden');
     btn.className = `${baseClasses} ${active ? 'text-emerald-500' : 'text-amber-500'}`;
     label.textContent = active ? 'Alertas Ativos' : 'Ativar Alertas';
   });

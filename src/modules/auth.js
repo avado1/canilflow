@@ -9,14 +9,13 @@ import {
 import { collection, doc, getDocs, setDoc, addDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db, DATA_PATH } from '../config/firebase.js';
 import { AppState } from '../state/appState.js';
-import { normalizePhoneE164, NotificationService, ImageService } from '../services/utils.js';
+import { normalizePhoneE164, ImageService } from '../services/utils.js';
 import { showToast } from '../services/toast.js';
-import { registerDeviceForPush } from '../services/push.js';
-import { hasSignatureDrawn, getSignatureBlob, clearSignaturePad } from '../services/signature.js';
+import { registerDeviceForPush, syncPushButtonUI } from '../services/push.js';
 import { setAiVaccineStatus, refreshPreCheckinVaccineAlerts } from '../services/vaccineAI.js';
 import { startKennelCapacityListeners, renderStaffOccupancyWidget } from '../services/capacity.js';
-import { startPreCheckinStaffListeners, renderTutorPets } from './staffCheckins.js';
-import { startTutorBookingsListener, startStaffBookingsListener, updateBookingAvailabilityUI } from './bookings.js';
+import { startPreCheckinStaffListeners, renderTutorPets, renderStaffCompletedCheckouts } from './staffCheckins.js';
+import { startTutorBookingsListener, startStaffBookingsListener, updateBookingAvailabilityUI, renderStaffBookingsTab } from './bookings.js';
 import { startSchedulesListener, renderScheduleTab } from './schedule.js';
 import {
   startTasksListener,
@@ -57,6 +56,8 @@ export function startStaffRealtimeListeners() {
       populateTaskAssigneeSelect();
       renderAllOperations();
       renderScheduleTab();
+      renderStaffBookingsTab();
+      renderStaffCompletedCheckouts();
     })
   );
   ensureAuditListenerIfBoss();
@@ -86,7 +87,7 @@ export function enterAuthenticatedApp() {
   document.getElementById('headerLoggedControls')?.classList.remove('hidden');
   document.getElementById('headerTutorControls')?.classList.add('hidden');
   document.getElementById('headerPublicBadge')?.classList.add('hidden');
-  NotificationService.updateButtonUI();
+  syncPushButtonUI();
   applyRoleUI();
   startStaffRealtimeListeners();
   registerDeviceForPush(true);
@@ -102,7 +103,7 @@ export function enterTutorPortal(phone) {
   document.getElementById('headerTutorControls')?.classList.remove('hidden');
   const phoneEl = document.getElementById('headerTutorPhone');
   if (phoneEl) phoneEl.textContent = phone || '--';
-  NotificationService.updateButtonUI();
+  syncPushButtonUI();
   startTutorRealtimeListeners(phone);
   registerDeviceForPush(true);
 }
@@ -316,15 +317,13 @@ export async function submitPreCheckin(event) {
 
     const coverFile = document.getElementById('preCheckinCoverPhoto')?.files?.[0];
     const vaccineFile = document.getElementById('preCheckinVaccinePhoto')?.files?.[0];
-    const signedCanvas = hasSignatureDrawn();
 
     let coverPhotoUrl = '';
     let vaccinePhotoUrl = '';
-    let signaturePhotoUrl = '';
 
     // Sessão anônima transitória e isolada por UID apenas para upload seguro no Storage (bloqueada de ler qualquer dado no Firestore/Storage)
     let uploadUid = auth.currentUser?.uid || '';
-    if (!uploadUid && (coverFile || vaccineFile || signedCanvas)) {
+    if (!uploadUid && (coverFile || vaccineFile)) {
       try {
         const anonCred = await signInAnonymously(auth);
         uploadUid = anonCred.user.uid;
@@ -338,10 +337,6 @@ export async function submitPreCheckin(event) {
       try {
         if (coverFile) coverPhotoUrl = await ImageService.uploadProof(coverFile, `vaccines/${uploadUid}`, `Capa • ${petName}`);
         if (vaccineFile) vaccinePhotoUrl = await ImageService.uploadProof(vaccineFile, `vaccines/${uploadUid}`, `Vacinas • ${petName}`);
-        if (signedCanvas) {
-          const sigBlob = await getSignatureBlob();
-          if (sigBlob) signaturePhotoUrl = await ImageService.uploadBlob(sigBlob, `signatures/${uploadUid}`, 'png', 'image/png');
-        }
       } catch (uploadErr) {
         console.warn('[Storage] Upload parcial ou ignorado:', uploadErr.message);
       }
@@ -365,7 +360,7 @@ export async function submitPreCheckin(event) {
       contractAccepted: true,
       contractAcceptedAt: new Date().toISOString(),
       contractVersion: 'v1.0',
-      signaturePhotoUrl,
+      signaturePhotoUrl: '',
       vaccineCoverPhotoUrl: coverPhotoUrl,
       vaccinePhotoUrl,
       vaccines,
@@ -377,7 +372,6 @@ export async function submitPreCheckin(event) {
 
     showToast('Pré-Check-in e Termo enviados com sucesso! A nossa equipe fará a validação.', 'success');
     event.target.reset();
-    clearSignaturePad();
     setAiVaccineStatus(null);
     refreshPreCheckinVaccineAlerts();
     document.getElementById('btnRetryAiVaccine')?.classList.add('hidden');

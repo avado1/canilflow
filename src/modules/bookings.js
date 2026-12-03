@@ -361,6 +361,7 @@ export function renderStaffBookingsTab() {
     cancelado: { label: 'Cancelada', cls: 'bg-slate-800 text-slate-400 border-slate-700' }
   };
 
+  const isBoss = AppState.isBoss();
   container.innerHTML = list.map(b => {
     const meta = statusMeta[b.status] || statusMeta.agendado;
     const estTotal = (Number(b.nights) || 1) * Number(AppState.kennelSettings.dailyRate || 90);
@@ -376,7 +377,7 @@ export function renderStaffBookingsTab() {
           </div>
           <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs font-mono text-slate-200">
             <span>${formatDateBR(b.checkinDate)} → ${formatDateBR(b.checkoutDate)}</span>
-            <span class="text-emerald-500 font-bold">${b.nights || 1}d • ${formatBRL(estTotal)}</span>
+            <span class="text-emerald-500 font-bold">${b.nights || 1} diária(s)${isBoss ? ` • ${formatBRL(estTotal)}` : ''}</span>
           </div>
           ${b.notes ? `<p class="text-xs text-slate-400"><i class="fa-regular fa-note-sticky mr-1"></i>${SecurityService.escapeHTML(b.notes)}</p>` : ''}
           ${b.rejectReason ? `<p class="text-xs text-rose-400"><i class="fa-solid fa-circle-xmark mr-1"></i>Recusa: ${SecurityService.escapeHTML(b.rejectReason)}</p>` : ''}

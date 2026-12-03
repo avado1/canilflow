@@ -2,11 +2,11 @@ import './styles/main.css';
 import { AppState } from './state/appState.js';
 import {
   registerDeviceForPush,
+  syncPushButtonUI,
   initInstallPrompt,
   openMobileInstallModal,
   triggerPwaInstall
 } from './services/push.js';
-import { initSignaturePad, clearSignaturePad } from './services/signature.js';
 import { analyzeVaccineCardWithAI, refreshPreCheckinVaccineAlerts } from './services/vaccineAI.js';
 import { saveKennelSettings } from './services/capacity.js';
 import {
@@ -147,7 +147,6 @@ function toggleAdminLogin() {
 function openPreCheckinModal() {
   populateTutorPreCheckinAutofill();
   document.getElementById('modalPreCheckin')?.classList.remove('hidden');
-  setTimeout(() => initSignaturePad('preSignatureCanvas'), 40);
 }
 
 function closeModal(id) {
@@ -166,6 +165,7 @@ function forceSync() {
 
 async function requestPhoneNotifications() {
   await registerDeviceForPush(false);
+  await syncPushButtonUI();
 }
 
 Object.assign(window, {
@@ -178,7 +178,6 @@ Object.assign(window, {
   requestPhoneNotifications,
   openMobileInstallModal,
   triggerPwaInstall,
-  clearSignaturePad,
   openSecurityModal,
   switchMainTab,
   setTaskFilter,
