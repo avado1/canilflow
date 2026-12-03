@@ -171,23 +171,55 @@ export function selectScheduleDateQuick(offsetDays) {
   selectScheduleDate(getOffsetDateISO(offsetDays));
 }
 
+const WEEKDAY_META = [
+  { article: 'último', name: 'domingo' },
+  { article: 'última', name: 'segunda' },
+  { article: 'última', name: 'terça' },
+  { article: 'última', name: 'quarta' },
+  { article: 'última', name: 'quinta' },
+  { article: 'última', name: 'sexta' },
+  { article: 'último', name: 'sábado' }
+];
+
+function formatISODateLocal(dateObj) {
+  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+}
+
 export function copyPreviousDaySchedule() {
   if (!AppState.isBoss()) return;
-  const cur = new Date(`${AppState.selectedScheduleDate}T00:00:00`);
-  cur.setDate(cur.getDate() - 1);
-  const prevISO = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
-  const prev = AppState.schedulesByDate[prevISO];
-  if (!prev || !Array.isArray(prev.periods) || prev.periods.length === 0) {
-    showToast(`Nenhuma escala encontrada no dia anterior (${formatDateBR(prevISO)}).`, 'warning');
+  const baseDate = new Date(`${AppState.selectedScheduleDate}T00:00:00`);
+  if (Number.isNaN(baseDate.getTime())) return;
+
+  const weekday = WEEKDAY_META[baseDate.getDay()];
+  let foundISO = '';
+  let foundSched = null;
+
+  // Procura a escala mais recente do mesmo dia da semana (-7, -14, -21, -28 dias)
+  for (let weeks = 1; weeks <= 4; weeks++) {
+    const candidate = new Date(baseDate);
+    candidate.setDate(baseDate.getDate() - (weeks * 7));
+    const iso = formatISODateLocal(candidate);
+    const sched = AppState.schedulesByDate[iso];
+    if (sched && Array.isArray(sched.periods) && sched.periods.length > 0) {
+      foundISO = iso;
+      foundSched = sched;
+      break;
+    }
+  }
+
+  if (!foundSched) {
+    const lastWeek = new Date(baseDate);
+    lastWeek.setDate(baseDate.getDate() - 7);
+    showToast(`Nenhuma escala salva encontrada para ${weekday.article} ${weekday.name} (${formatDateBR(formatISODateLocal(lastWeek))}) ou semanas anteriores.`, 'warning');
     return;
   }
 
   if (!AppState.draftSchedule) ensureDraftForDate(AppState.selectedScheduleDate);
-  AppState.draftSchedule.periods = clonePeriods(prev.periods);
-  AppState.draftSchedule.notes = prev.notes || '';
+  AppState.draftSchedule.periods = clonePeriods(foundSched.periods);
+  AppState.draftSchedule.notes = foundSched.notes || '';
   AppState.scheduleDirty = true;
   renderScheduleTab();
-  showToast(`Escala copiada de ${formatDateBR(prevISO)}! Revise e publique quando estiver pronta.`, 'info');
+  showToast(`Escala copiada de ${weekday.article} ${weekday.name} (${formatDateBR(foundISO)})! Revise e publique quando estiver pronta.`, 'info');
 }
 
 export function updateScheduleNotes(val) {
@@ -442,6 +474,18 @@ export function renderScheduleTab() {
     const tomorrow = getOffsetDateISO(1);
     const suffix = draft.date === tomorrow ? ' (Amanhã)' : (draft.date === today ? ' (Hoje)' : '');
     titleEl.textContent = `${formatDateBR(draft.date)}${suffix}`;
+  }
+
+  const copyBtnLabel = document.getElementById('btnCopyLastWeekdayLabel');
+  if (copyBtnLabel) {
+    const baseDate = new Date(`${draft.date}T00:00:00`);
+    if (!Number.isNaN(baseDate.getTime())) {
+      const wd = WEEKDAY_META[baseDate.getDay()];
+      const lastWeek = new Date(baseDate);
+      lastWeek.setDate(baseDate.getDate() - 7);
+      const ddmm = `${String(lastWeek.getDate()).padStart(2, '0')}/${String(lastWeek.getMonth() + 1).padStart(2, '0')}`;
+      copyBtnLabel.textContent = `Copiar ${wd.article} ${wd.name} (${ddmm})`;
+    }
   }
 
   const notesEl = document.getElementById('scheduleNotesInput');
