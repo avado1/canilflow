@@ -135,6 +135,19 @@ Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless des
    firebase deploy --only firestore:rules,storage,hosting,functions
    ```
 
+6. **App Android (Capacitor 8) & Push no iPhone (PWA iOS 16.4+):**
+   - **Android (APK / Play Store):**
+     1. No Firebase Console → *Adicionar app Android* com pacote `com.canilflow.app` e baixe o arquivo `google-services.json` para `android/app/google-services.json` (já protegido pelo `.gitignore`).
+     2. Sincronize o build e abra no Android Studio (requer JDK 21+):
+        ```bash
+        npm run cap:sync
+        npm run cap:open
+        ```
+     3. Gere o APK/AAB em *Build → Generate Signed Bundle / APK*.
+   - **iPhone / iPad (sem App Store / sem Mac):**
+     1. Abra `https://canilsistema1.web.app` no **Safari** → toque em **Compartilhar → Adicionar à Tela de Início**.
+     2. Abra pelo ícone instalado (modo `standalone` via `manifest.webmanifest`) e toque em **Ativar Alertas** — o iOS 16.4+ entrega notificações Push reais via FCM!
+
 ---
 
 ## 🗺️ Roadmap & Evolução Contínua

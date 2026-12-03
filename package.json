@@ -1,6 +1,6 @@
 {
   "name": "canilflow",
-  "version": "2.0.0",
+  "version": "2.3.0",
   "description": "CanilFlow — Gestão, Auditoria, Diário do Pet e Leitor IA de Vacinas para Hotelaria Canina",
   "type": "module",
   "scripts": {
@@ -8,12 +8,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:rules": "node --test tests/firestore.rules.test.mjs",
-    "deploy": "npm run build && firebase deploy --only firestore:rules,storage,hosting"
+    "deploy": "npm run build && firebase deploy --only firestore:rules,storage,hosting",
+    "cap:sync": "npm run build && npx cap sync android",
+    "cap:open": "npx cap open android"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",
     "@capacitor/cli": "^8.6.2",
     "@capacitor/core": "^8.6.2",
+    "@capacitor/push-notifications": "^8.0.0",
     "firebase": "^13.4.0",
     "qrcode": "^1.5.4"
   },

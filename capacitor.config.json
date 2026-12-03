@@ -1,9 +1,22 @@
 {
   "appId": "com.canilflow.app",
   "appName": "CanilFlow",
-  "webDir": "public",
+  "webDir": "dist",
   "server": {
     "url": "https://canilsistema1.web.app",
-    "cleartext": true
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "canilsistema1.web.app",
+      "canilsistema1.firebaseapp.com",
+      "*.googleapis.com",
+      "*.firebaseapp.com",
+      "wa.me"
+    ]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
   }
 }

@@ -1,6 +1,11 @@
 import './styles/main.css';
 import { AppState } from './state/appState.js';
-import { registerDeviceForPush } from './services/push.js';
+import {
+  registerDeviceForPush,
+  initInstallPrompt,
+  openMobileInstallModal,
+  triggerPwaInstall
+} from './services/push.js';
 import { initSignaturePad, clearSignaturePad } from './services/signature.js';
 import { analyzeVaccineCardWithAI, refreshPreCheckinVaccineAlerts } from './services/vaccineAI.js';
 import { saveKennelSettings } from './services/capacity.js';
@@ -171,6 +176,8 @@ Object.assign(window, {
   openPhotoLightbox,
   forceSync,
   requestPhoneNotifications,
+  openMobileInstallModal,
+  triggerPwaInstall,
   clearSignaturePad,
   openSecurityModal,
   switchMainTab,
@@ -269,4 +276,5 @@ Object.assign(window, {
 });
 
 syncThemeIcons();
+initInstallPrompt();
 initAuthObserver();
