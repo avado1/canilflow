@@ -1,4 +1,4 @@
-export const BOSS_ONLY_TABS = ['daycare', 'checkout', 'baths', 'finance', 'team', 'audit'];
+export const BOSS_ONLY_TABS = ['schedule', 'daycare', 'checkout', 'baths', 'finance', 'team', 'audit'];
 export const ALL_TABS = ['tasks', 'bookings', 'guests', ...BOSS_ONLY_TABS];
 
 function getInitialTodayISO() {
@@ -7,6 +7,12 @@ function getInitialTodayISO() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function getInitialTomorrowISO() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export const AppState = {
@@ -36,6 +42,13 @@ export const AppState = {
   staffBookings: [],
   staffBookingFilter: 'all',
   tutorBookings: [],
+
+  // Escala da Equipe (Montagem pelo Chefe + visualização publicada para funcionários)
+  schedulesByDate: {},
+  selectedScheduleDate: getInitialTomorrowISO(),
+  draftSchedule: null,
+  scheduleDirty: false,
+  schedulesListenerActive: false,
 
   // Buscas e filtros
   searchGuests: '',

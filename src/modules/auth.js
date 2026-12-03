@@ -17,6 +17,7 @@ import { setAiVaccineStatus, refreshPreCheckinVaccineAlerts } from '../services/
 import { startKennelCapacityListeners, renderStaffOccupancyWidget } from '../services/capacity.js';
 import { startPreCheckinStaffListeners, renderTutorPets } from './staffCheckins.js';
 import { startTutorBookingsListener, startStaffBookingsListener, updateBookingAvailabilityUI } from './bookings.js';
+import { startSchedulesListener, renderScheduleTab } from './schedule.js';
 import {
   startTasksListener,
   applyRoleUI,
@@ -35,6 +36,7 @@ export function startStaffRealtimeListeners() {
   startPreCheckinStaffListeners(renderFinanceTab);
   startStaffBookingsListener();
   startKennelCapacityListeners(renderStaffOccupancyWidget);
+  startSchedulesListener();
 
   AppState.unsubscribers.push(
     onSnapshot(collection(db, ...DATA_PATH, 'clients'), snap => {
@@ -54,6 +56,7 @@ export function startStaffRealtimeListeners() {
       applyRoleUI();
       populateTaskAssigneeSelect();
       renderAllOperations();
+      renderScheduleTab();
     })
   );
   ensureAuditListenerIfBoss();

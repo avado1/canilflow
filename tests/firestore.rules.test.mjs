@@ -553,3 +553,51 @@ test('Staff pode cancelar pré-check-in pendente e lançar extras/forma no check
   // Chefe PODE ajustar status de pagamento após concluído
   await assertSucceeds(updateDoc(doc(dbBoss, ...BASE, 'pre_checkins', 'pre-stay-2'), { paymentStatus: 'Pendente' }));
 });
+
+// =============================================================================
+// 8. ESCALA PERSONALIZÁVEL DA EQUIPE (`schedules/{dateId}`)
+// =============================================================================
+test('Apenas Chefe cria/edita escalas e vê rascunhos; Staff vê somente publicadas; Tutor/Anônimo bloqueados', async () => {
+  const dbBoss = bossContext().firestore();
+  const dbStaff = staffContext().firestore();
+  const dbTutor = tutorAContext().firestore();
+  const dbAnonAuth = anonAuthContext().firestore();
+
+  const schedRef = doc(dbBoss, ...BASE, 'schedules', '2026-12-04');
+  await assertSucceeds(
+    setDoc(schedRef, {
+      date: '2026-12-04',
+      status: 'rascunho',
+      periods: [
+        { id: 'manha', name: 'Manhã', startTime: '07:00', endTime: '13:00', employees: ['func01'], notes: '' },
+        { id: 'tarde', name: 'Tarde', startTime: '13:00', endTime: '19:00', employees: ['adm0000'], notes: '' }
+      ],
+      notes: 'Chegada de 3 cães',
+      assignedUsers: ['func01', 'adm0000'],
+      updatedBy: 'adm0000',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Staff NÃO pode ver rascunho nem criar/alterar escala
+  await assertFails(getDoc(doc(dbStaff, ...BASE, 'schedules', '2026-12-04')));
+  await assertFails(updateDoc(doc(dbStaff, ...BASE, 'schedules', '2026-12-04'), { status: 'publicada' }));
+
+  // Chefe publica a escala
+  await assertSucceeds(
+    updateDoc(schedRef, {
+      status: 'publicada',
+      publishedBy: 'adm0000',
+      publishedAt: serverTimestamp(),
+      publishCount: 1
+    })
+  );
+
+  // Agora Staff PODE ler a escala publicada (somente leitura)
+  await assertSucceeds(getDoc(doc(dbStaff, ...BASE, 'schedules', '2026-12-04')));
+  await assertFails(deleteDoc(doc(dbStaff, ...BASE, 'schedules', '2026-12-04')));
+
+  // Tutor e Anônimo NUNCA podem ler ou editar escalas
+  await assertFails(getDoc(doc(dbTutor, ...BASE, 'schedules', '2026-12-04')));
+  await assertFails(getDoc(doc(dbAnonAuth, ...BASE, 'schedules', '2026-12-04')));
+});

@@ -248,6 +248,7 @@
   <!-- ===================================================================== -->
   <main id="internalAppView" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
     <div id="urgentAlertsBanner" class="space-y-2.5"></div>
+    <div id="myScheduleBanner" class="hidden space-y-2"></div>
 
     <!-- KPIs EM TEMPO REAL -->
     <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -352,6 +353,7 @@
         </button>
         <button type="button" onclick="switchMainTab('guests')" id="tabBtnGuests" class="main-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition cursor-pointer"><i class="fa-solid fa-paw mr-2"></i>Hóspedes</button>
 
+        <button type="button" onclick="switchMainTab('schedule')" id="tabBtnSchedule" class="main-tab-btn admin-only hidden px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition cursor-pointer"><i class="fa-solid fa-calendar-week text-indigo-400 mr-2"></i>Escala</button>
         <button type="button" onclick="switchMainTab('daycare')" id="tabBtnDaycare" class="main-tab-btn admin-only hidden px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition cursor-pointer"><i class="fa-solid fa-sun text-amber-400 mr-2"></i>Day Care</button>
         <button type="button" onclick="switchMainTab('checkout')" id="tabBtnCheckout" class="main-tab-btn admin-only hidden px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition cursor-pointer"><i class="fa-solid fa-door-open text-sky-400 mr-2"></i>Check-out</button>
         <button type="button" onclick="switchMainTab('baths')" id="tabBtnBaths" class="main-tab-btn admin-only hidden px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition cursor-pointer"><i class="fa-solid fa-shower text-cyan-400 mr-2"></i>Banhos</button>
@@ -418,6 +420,74 @@
         <input type="search" id="searchGuestsInput" oninput="setSearchGuests(this.value)" placeholder="Buscar hóspede por pet, raça, tutor ou box..." class="w-full pl-9 pr-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-100 outline-none focus:border-emerald-500" />
       </div>
       <div id="guestsGridContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ABA ESCALA DA EQUIPE (EXCLUSIVA CHEFE / GERÊNCIA) -->
+    <section id="tabContentSchedule" class="hidden admin-only space-y-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h3 class="text-base font-extrabold text-slate-50"><i class="fa-solid fa-calendar-week text-indigo-400 mr-2"></i>Montagem de Escala — <span id="scheduleDateHeading">--/--/----</span></h3>
+              <span id="scheduleStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">Nova escala</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">Personalize períodos, adicione ou remova funcionários e publique para disparar notificações Push individuais.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800">
+              <button type="button" onclick="selectScheduleDateQuick(0)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer">Hoje</button>
+              <button type="button" onclick="selectScheduleDateQuick(1)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 text-white cursor-pointer">Amanhã</button>
+              <button type="button" onclick="selectScheduleDateQuick(2)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer">+2 dias</button>
+              <input type="date" id="scheduleDateInput" onchange="selectScheduleDate(this.value)" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-100 outline-none" />
+            </div>
+            <button type="button" onclick="copyPreviousDaySchedule()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition cursor-pointer" title="Copiar períodos e funcionários do dia anterior">
+              <i class="fa-regular fa-copy mr-1"></i>Copiar Dia Anterior
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-800">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnSaveScheduleDraft" onclick="saveScheduleDraft()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-bold transition cursor-pointer">
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i>Salvar Rascunho
+            </button>
+            <button type="button" id="btnPublishSchedule" onclick="publishCurrentSchedule()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-lg transition cursor-pointer">
+              <i class="fa-solid fa-bell mr-1.5"></i>Publicar Escala &amp; Notificar Equipe
+            </button>
+          </div>
+          <button type="button" onclick="copyScheduleWhatsAppText()" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition cursor-pointer">
+            <i class="fa-brands fa-whatsapp mr-1.5"></i>Copiar p/ WhatsApp
+          </button>
+        </div>
+      </div>
+
+      <!-- Grade de Períodos Personalizáveis -->
+      <div id="schedulePeriodsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+
+      <!-- Adicionar Período Personalizado -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h4 class="font-bold text-sm text-slate-50"><i class="fa-solid fa-plus-circle text-indigo-400 mr-1.5"></i>Adicionar Período Personalizado</h4>
+        <form onsubmit="addCustomSchedulePeriod(event); return false;" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-3"><label class="block text-[10px] text-slate-400 mb-1">Nome do Período *</label><input type="text" id="newPeriodNameInput" required placeholder="Ex: Intermediário / Recreação" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-indigo-500" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Início *</label><input type="time" id="newPeriodStartInput" required value="10:00" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" /></div>
+          <div class="sm:col-span-2"><label class="block text-[10px] text-slate-400 mb-1">Fim *</label><input type="time" id="newPeriodEndInput" required value="16:00" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" /></div>
+          <div class="sm:col-span-3"><label class="block text-[10px] text-slate-400 mb-1">Observação (Opcional)</label><input type="text" id="newPeriodNotesInput" placeholder="Ex: Apoio em banhos e passeios" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none" /></div>
+          <div class="sm:col-span-2"><button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer">+ Adicionar</button></div>
+        </form>
+      </div>
+
+      <!-- Observações Gerais + Resumo da Equipe no Dia -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+          <h4 class="font-bold text-sm text-slate-50"><i class="fa-regular fa-note-sticky text-amber-400 mr-1.5"></i>Avisos Gerais do Dia</h4>
+          <textarea id="scheduleNotesInput" rows="4" oninput="updateScheduleNotes(this.value)" placeholder="Ex: Chegada de 4 cães novos às 09h. Reforçar limpeza dos boxes 01 a 05." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-indigo-500"></textarea>
+        </div>
+        <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <h4 class="font-bold text-sm text-slate-50"><i class="fa-solid fa-users text-emerald-400 mr-1.5"></i>Resumo da Equipe no Dia (Escalados vs. Folga)</h4>
+          <div id="scheduleRosterSummary" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+      </div>
     </section>
 
     <!-- ABA DAY CARE -->

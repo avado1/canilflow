@@ -15,6 +15,7 @@ import {
   openFinancialReportPDF
 } from '../services/utils.js';
 import { showToast, showConfirmModal, showPromptModal } from '../services/toast.js';
+import { startSchedulesListener, renderScheduleTab } from './schedule.js';
 
 let tasksUnsubscriber = null;
 
@@ -100,6 +101,8 @@ export function applyRoleUI() {
       AppState.bossUIMounted = true;
       ensureAuditListenerIfBoss();
       ensureExpensesListenerIfBoss();
+      startSchedulesListener();
+      renderScheduleTab();
       const expDate = document.getElementById('expDateInput');
       if (expDate && !expDate.value) expDate.value = getTodayISO();
       renderFinanceTab();
@@ -146,6 +149,7 @@ export function switchMainTab(tabName) {
   if (AppState.isBoss()) {
     if (tabName === 'team') refreshTeamNow();
     if (tabName === 'finance') renderFinanceTab();
+    if (tabName === 'schedule') renderScheduleTab();
   }
 }
 

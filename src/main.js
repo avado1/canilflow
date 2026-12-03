@@ -84,6 +84,20 @@ import {
   handleExportFinancialPDF
 } from './modules/operations.js';
 import {
+  selectScheduleDate,
+  selectScheduleDateQuick,
+  copyPreviousDaySchedule,
+  updateScheduleNotes,
+  addCustomSchedulePeriod,
+  updatePeriodField,
+  removeSchedulePeriod,
+  assignEmployeeToPeriod,
+  removeEmployeeFromPeriod,
+  saveScheduleDraft,
+  publishCurrentSchedule,
+  copyScheduleWhatsAppText
+} from './modules/schedule.js';
+import {
   handleLoginSubmit,
   handleLogout,
   maskPhoneBR,
@@ -239,7 +253,19 @@ Object.assign(window, {
   submitExpense,
   deleteExpense,
   handleExportFinancialCSV,
-  handleExportFinancialPDF
+  handleExportFinancialPDF,
+  selectScheduleDate,
+  selectScheduleDateQuick,
+  copyPreviousDaySchedule,
+  updateScheduleNotes,
+  addCustomSchedulePeriod,
+  updatePeriodField,
+  removeSchedulePeriod,
+  assignEmployeeToPeriod,
+  removeEmployeeFromPeriod,
+  saveScheduleDraft,
+  publishCurrentSchedule,
+  copyScheduleWhatsAppText
 });
 
 syncThemeIcons();

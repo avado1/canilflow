@@ -1,7 +1,7 @@
-# 🐾 CanilFlow v2.2 — Gestão, Auditoria, Fluxo de Caixa & Portal do Tutor
+# 🐾 CanilFlow v2.3 — Gestão, Escala, Auditoria, Fluxo de Caixa & Portal do Tutor
 
 ![Status](https://img.shields.io/badge/status-em%20evolu%C3%A7%C3%A3o%20cont%C3%ADnua-10b981?style=flat-square)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-2.2.0-6366f1?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-2.3.0-6366f1?style=flat-square)
 ![Stack](https://img.shields.io/badge/stack-Vite%20%7C%20Tailwind%20%7C%20Firebase%20%7C%20Gemini%20Vision-0f172a?style=flat-square)
 
 Aplicação web e mobile (**PWA / Capacitor Android**) full-stack serverless desenvolvida com **Vite + Tailwind CSS compilado + Firebase + Cloud Functions Zero-Trust + Gemini Vision (Firebase AI Logic)** para gestão completa de hotéis e creches caninas.

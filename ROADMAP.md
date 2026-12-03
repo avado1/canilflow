@@ -2,11 +2,13 @@
 
 Este documento acompanha a evolução contínua do **CanilFlow**, registrando o que já foi entregue em produção e as próximas melhorias planejadas para operação, experiência do tutor, segurança, mobile e engenharia.
 
-> **Status atual:** `v2.2.0` em produção ([canilsistema1.web.app](https://canilsistema1.web.app)) • Veja o histórico técnico em [CHANGELOG.md](./CHANGELOG.md).
+> **Status atual:** `v2.3.0` em produção ([canilsistema1.web.app](https://canilsistema1.web.app)) • Veja o histórico técnico em [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
-## ✅ Já Entregue (v1.0 → v2.2)
+## ✅ Já Entregue (v1.0 → v2.3)
+
+- [x] **Montagem de Escala Personalizável (v2.3 — Exclusiva Gerência):** Tela exclusiva para o Chefe/ADM montar escalas para o dia seguinte (ou qualquer data), criar/editar/remover períodos personalizados, atribuir ou retirar funcionários em 1 clique, copiar escala do dia anterior, salvar rascunhos privados e publicar disparando **Push Notifications individuais (FCM)** (inclusive avisando funcionários removidos em atualizações) + banner somente leitura de turnos para a equipe.
 
 - [x] **Core Operacional & RBAC:** Portal do Tutor (SMS Phone Auth), Área da Equipe/ADM, Checklist com foto auditada e trilha de auditoria (`audit_logs`).
 - [x] **IA Gemini Vision (Firebase AI Logic):** Leitura automática de carteirinhas de vacinação + alertas automáticos de vacinas vencidas/próximas do vencimento.

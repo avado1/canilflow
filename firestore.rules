@@ -213,6 +213,20 @@ rules_version = '2';
 //     - createdBy: string (required, 1..120)
 //     - createdAt: timestamp or ISO string (optional, <= 40, immutable once set)
 //
+// Collection: schedules/{dateId}
+//   Document ID: YYYY-MM-DD (Boss-only Team Shift Schedule; staff can read only when status == 'publicada')
+//   Fields:
+//     - date: string (required, == dateId, matches YYYY-MM-DD)
+//     - status: string (required, in ['rascunho', 'publicada'])
+//     - periods: list (required, 1..12 shift period entries)
+//     - notes: string (optional, 0..500)
+//     - assignedUsers: list (optional, <= 50 staff usernames)
+//     - updatedBy: string (required, 1..120)
+//     - updatedAt: timestamp or ISO string (optional, 1..40)
+//     - publishedBy: string (optional, 0..120)
+//     - publishedAt: timestamp or string (optional, 0..40)
+//     - publishCount: number (optional, 0..1000)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -682,6 +696,26 @@ service cloud.firestore {
         && isValidOptionalTimestampOrDateStr(data, 'createdAt', 40);
     }
 
+    function isValidSchedule(data, dateId) {
+      return hasOnlyAllowedFields(data, [
+          'date', 'status', 'periods', 'notes', 'assignedUsers',
+          'updatedBy', 'updatedAt', 'publishedBy', 'publishedAt', 'publishCount'
+        ])
+        && hasRequiredFields(data, ['date', 'status', 'periods', 'updatedBy'])
+        && dateId.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.date is string
+        && data.date == dateId
+        && data.status in ['rascunho', 'publicada']
+        && data.periods is list && data.periods.size() >= 1 && data.periods.size() <= 12
+        && isValidOptionalString(data, 'notes', 0, 500)
+        && isValidOptionalList(data, 'assignedUsers', 50)
+        && isNonEmptyString(data.updatedBy, 120)
+        && isValidOptionalTimestampOrDateStr(data, 'updatedAt', 40)
+        && isValidOptionalString(data, 'publishedBy', 0, 120)
+        && isValidOptionalTimestampOrEmptyStr(data, 'publishedAt', 40)
+        && isValidOptionalNumberRange(data, 'publishCount', 0, 1000);
+    }
+
     // ===============================================================
     // Application Collections: /artifacts/{appId}/public/data/...
     // ===============================================================
@@ -904,9 +938,17 @@ service cloud.firestore {
 
         allow delete: if isChefe(appId);
       }
+
+      // 13. Team Shift Schedules (Boss writes & reads drafts/published; Staff reads published only)
+      match /schedules/{dateId} {
+        allow read: if isChefe(appId) || (isStaff() && resource.data.status == 'publicada');
+        allow create: if isChefe(appId) && isValidSchedule(request.resource.data, dateId);
+        allow update: if isChefe(appId) && isValidSchedule(request.resource.data, dateId);
+        allow delete: if isChefe(appId);
+      }
     }
 
-    // 13. Default Deny Everything Else
+    // 14. Default Deny Everything Else
     match /{document=**} {
       allow read, write: if false;
     }

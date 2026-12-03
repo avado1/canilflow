@@ -12,6 +12,18 @@ Todas as mudanças relevantes deste projeto são documentadas neste arquivo, seg
 
 ---
 
+## [2.3.0] — 2026-12-03
+
+### Adicionado
+- **Montagem de Escala Personalizável (Exclusiva Chefe / Gerência):** Nova aba **Escala** (`src/modules/schedule.js`) iniciando automaticamente no dia seguinte (**Amanhã**), com atalhos *Hoje / Amanhã / +2 dias*, botão **Copiar Dia Anterior**, criação/edição/remoção de períodos personalizados (*Manhã, Tarde, Plantão* ou qualquer turno customizado), atribuição e remoção de funcionários por período em 1 clique, resumo automático **Escalados vs. Folga** e botão **Copiar p/ WhatsApp**.
+- **Notificação Push Individual na Publicação (`publishTeamSchedule`):** Nova Cloud Function v2 boss-only que publica a escala, dispara notificações Push (FCM) personalizadas listando exatamente os períodos/horários de cada funcionário escalado e avisa automaticamente quem foi removido em uma republicação.
+- **Banner "Minha Escala" para Funcionários:** Faixa somente leitura no topo do painel da equipe exibindo os turnos publicados de Hoje e Amanhã (ou aviso de Folga), sem acesso à tela de montagem ou a rascunhos.
+
+### Segurança
+- **Firestore Security Rules (`schedules/{dateId}`):** Leitura/escrita/exclusão e visualização de rascunhos estritamente restritas ao `isChefe(appId)`; funcionários comuns podem apenas ler escalas já `publicada`; tutores e usuários anônimos totalmente bloqueados. Novos casos de teste em `tests/firestore.rules.test.mjs`.
+
+---
+
 ## [2.2.0] — 2026-12-02
 
 ### Adicionado

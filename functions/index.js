@@ -506,6 +506,96 @@ exports.manageClientLGPD = onCall({ region: REGION }, async (request) => {
 });
 
 // =============================================================================
+// CALLABLE 8: Publicar Escala Personalizável e Notificar Funcionários (Boss Only)
+// =============================================================================
+exports.publishTeamSchedule = onCall({ region: REGION }, async (request) => {
+  const actor = await assertBoss(request.auth);
+  const dateStr = String(request.data?.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new HttpsError("invalid-argument", "Data da escala inválida (use YYYY-MM-DD).");
+  }
+
+  const schedRef = dataRef("schedules").doc(dateStr);
+  const schedSnap = await schedRef.get();
+  if (!schedSnap.exists) {
+    throw new HttpsError("not-found", "Salve a escala antes de publicar.");
+  }
+
+  const sched = schedSnap.data();
+  const periods = Array.isArray(sched.periods) ? sched.periods : [];
+  if (periods.length === 0) {
+    throw new HttpsError("failed-precondition", "A escala precisa ter ao menos um período.");
+  }
+
+  const prevAssigned = sched.status === "publicada" && Array.isArray(sched.assignedUsers)
+    ? sched.assignedUsers.map((u) => String(u).trim().toLowerCase()).filter(Boolean)
+    : [];
+
+  // Mapa: username -> lista de períodos atribuídos
+  const userPeriodsMap = new Map();
+  periods.forEach((p) => {
+    const label = `${String(p.name || "Período").trim()} (${String(p.startTime || "--:--")}–${String(p.endTime || "--:--")})`;
+    const emps = Array.isArray(p.employees) ? p.employees : [];
+    emps.forEach((rawU) => {
+      const u = String(rawU || "").trim().toLowerCase();
+      if (!u) return;
+      if (!userPeriodsMap.has(u)) userPeriodsMap.set(u, []);
+      userPeriodsMap.get(u).push(label);
+    });
+  });
+
+  const assignedUsers = Array.from(userPeriodsMap.keys()).slice(0, 50);
+  const removedUsers = prevAssigned.filter((u) => !userPeriodsMap.has(u));
+
+  await schedRef.update({
+    status: "publicada",
+    assignedUsers,
+    publishedBy: actor,
+    publishedAt: FieldValue.serverTimestamp(),
+    publishCount: FieldValue.increment(1),
+    updatedBy: actor,
+    updatedAt: FieldValue.serverTimestamp()
+  });
+
+  const [y, m, d] = dateStr.split("-");
+  const dateBR = `${d}/${m}/${y}`;
+  const isUpdate = Number(sched.publishCount || 0) > 0;
+
+  // Envia Push FCM personalizado para cada funcionário escalado
+  for (const [username, assignedLabels] of userPeriodsMap.entries()) {
+    const title = isUpdate
+      ? `🔄 Escala Atualizada — ${dateBR}`
+      : `📅 Escala Publicada — ${dateBR}`;
+    const body = `Seus períodos: ${assignedLabels.join(" • ")}${sched.notes ? ` | Obs: ${String(sched.notes).slice(0, 80)}` : ""}`;
+    await sendPushToUser(username, title, body, `schedule_${dateStr}`);
+  }
+
+  // Avisa quem estava escalado anteriormente e foi removido na atualização
+  for (const removedUser of removedUsers) {
+    await sendPushToUser(
+      removedUser,
+      `ℹ️ Escala Atualizada — ${dateBR}`,
+      "Você foi removido(a) da escala deste dia (folga/ajuste da gerência). Confira no CanilFlow.",
+      `schedule_${dateStr}`
+    );
+  }
+
+  await writeServerAudit(
+    actor,
+    "ESCALA PUBLICADA",
+    `Escala de ${dateBR} publicada para ${assignedUsers.length} funcionário(s) (${periods.length} período(s)).`
+  );
+
+  return {
+    ok: true,
+    date: dateStr,
+    notifiedCount: assignedUsers.length,
+    removedNotifiedCount: removedUsers.length,
+    assignedUsers
+  };
+});
+
+// =============================================================================
 // FIRESTORE TRIGGERS: Push Notifications (Tarefas, Diário, Reservas)
 // =============================================================================
 exports.onTaskCreated = onDocumentCreated(
